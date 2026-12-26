@@ -20,11 +20,11 @@ pub const MAX_PIXELS: f64 = 67_108_864.0
 priv fn bad(message: str) -> ApiError { ApiError { status: 400, code: "bad_request", message: base.own(message) } }
 
 /// The names a request body or query may use, for error messages.
-const FIELDS: [str; 60] = [
+const FIELDS: [str; 61] = [
     "url", "html", "json", "session", "timeout_ms", "settle_ms", "wait_until", "wait_for", "wait_function", "delay_ms", "advance_ms", "actions", "outputs"
     "paper", "margin", "landscape", "print_background", "header_footer", "page_ranges"
     "width", "height", "scale", "viewport", "dark", "reduced_motion", "print_media", "javascript"
-    "format", "text_aa", "fixed_font", "quality", "full_page", "selector", "clip", "transparent", "animations", "main_only", "article_only", "prefer_markdown", "links", "images"
+    "format", "text_aa", "fixed_font", "quality", "full_page", "selector", "clip", "transparent", "animations", "main_only", "article_only", "clean_document", "prefer_markdown", "links", "images"
     "script", "spec", "user_agent", "language", "headers", "header", "cookies", "cookie", "proxy", "no_proxy", "insecure"
     "http2", "block", "block_hosts", "timings", "wait_selector", "source", "clock_ms", "seed"
 ]
@@ -409,6 +409,7 @@ priv fn set_field(mut r: ApiRequest, name: str, v: std.json.Value, loose: bool) 
         "prefer_markdown" => r.job.prefer_markdown = want_bool(name, v, loose)?
         "main_only" => r.job.main_only = want_bool(name, v, loose)?
         "article_only" => r.job.article_only = want_bool(name, v, loose)?
+        "clean_document" => r.job.clean_document = want_bool(name, v, loose)?
         "links" => r.job.links = want_bool(name, v, loose)?
         "images" => r.job.images = want_bool(name, v, loose)?
         "script" | "source" => r.job.source = want_str(name, v)?
@@ -490,6 +491,9 @@ pub fn check_job(j: Job) fails { ApiError } {
     if !j.outputs.is_empty() && !(j.what is .Render) { fail bad("outputs requires render") }
     if (j.what is .Evaluate || j.outputs.contains(.Evaluate)) && j.source == "" { fail bad("\"script\" is needed: the JavaScript to evaluate") }
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
+    if j.clean_document && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only || j.article_only) {
+        fail bad("clean_document requires markdown without prefer_markdown, main_only or article_only")
+    }
     if j.article_only && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only) {
         fail bad("article_only requires markdown without prefer_markdown or main_only")
     }

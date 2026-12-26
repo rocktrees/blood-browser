@@ -376,7 +376,7 @@ priv fn lay_out(cells: [Cell], rows: u32) -> Grid {
 }
 
 /// The cells written since `w.table.start` become table rows.
-priv fn finish_table(mut w: Out, mut t: TableSt) {
+priv fn finish_table(mut w: Out, mut t: TableSt, clean_document: bool) {
     let body = std.bytes.Bytes.with_capacity(w.out.len() - t.start)
     body.push_bytes(w.out.view_range(t.start, w.out.len()))
     w.out.truncate(t.start)
@@ -470,6 +470,9 @@ priv fn finish_table(mut w: Out, mut t: TableSt) {
                 continue
             }
             w.out.push_byte(' ')
+            // Preserve a leading minus or missing-value marker in Markdown
+            // citations even when the cell is copied out of a table.
+            if clean_document && b[c.from] == '-' { w.out.push_byte('\\') }
             w.out.push_bytes(b[c.from..c.to])
             w.out.push_str(" |")
         }

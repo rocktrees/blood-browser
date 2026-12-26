@@ -245,7 +245,7 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
             page.host.ensure_style()
             if job.timings { page.host.clock.add("extraction style", (std.perf.now_ns() - start) / 1000) }
             page.host.clock.start()
-            let o = extract.Options { base_url: base_of(page), main_only: job.main_only, article_only: job.article_only, links: job.links, images: job.images }
+            let o = extract.Options { base_url: base_of(page), main_only: job.main_only, article_only: job.article_only, clean_document: job.clean_document, links: job.links, images: job.images }
             let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
             if what is .Extract {
                 let data = extract.select_styled_at(page.host.doc, .Some(page.host.view.styles), job.spec, root)
@@ -265,7 +265,7 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
                 page.host.clock.mark("text")
                 text_output("text/plain; charset=utf-8", text)
             } else {
-                let text = extract.markdown_at(page.host.doc, .Some(page.host.view.styles), o, root)
+                let text = page_markdown(page.host, o, root)
                 page.host.clock.mark("markdown")
                 text_output("text/markdown; charset=utf-8", text)
             }
@@ -279,6 +279,27 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
         .Render => bundle(mut page, job, until)?
         .Pdf => print_page(mut page,job,until)
     }
+}
+
+/// Closed details hide children in both the tree walk and the style cascade.
+/// Open them in a private snapshot so author visibility rules still apply.
+priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId) -> str {
+    if o.clean_document {
+        let closed: Vec<base.NodeId> = []
+        let n = root
+        while n.is_some() {
+            if h.doc.is_element(n, base.atom.DETAILS) && !h.doc.has_attr(n, base.atom.OPEN) { closed.push(n) }
+            n = h.doc.next_in(n, root)
+        }
+        if !closed.is_empty() {
+            let snapshot = h.doc.clone()
+            for node in closed { snapshot.set_attr(node, base.atom.OPEN, "") }
+            let engine = h.view.css.clone()
+            let styles = engine.style_all(mut snapshot)
+            return extract.markdown_at(snapshot, .Some(styles), o, root)
+        }
+    }
+    extract.markdown_at(h.doc, .Some(h.view.styles), o, root)
 }
 
 priv fn left(until: u64) -> u64 {

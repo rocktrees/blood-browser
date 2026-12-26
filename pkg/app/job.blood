@@ -91,6 +91,7 @@ pub struct Job {
     pub csv: bool = false
     pub main_only: bool = false
     pub article_only: bool = false
+    pub clean_document: bool = false
     pub prefer_markdown: bool = false
     pub links: bool = true
     pub images: bool = true

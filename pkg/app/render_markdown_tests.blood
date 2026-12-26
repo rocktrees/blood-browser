@@ -1,5 +1,22 @@
 namespace app
 
+test "clean document markdown expands disclosure content and rejects ambiguous options" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Markdown, ["markdown","--clean-document","example.test"])?
+        assert Job.decode(cli.job.encode())?.clean_document
+        let body = r#"{"clean_document":true,"javascript":false,"html":"<details><summary>Scope</summary><p>2020 Example</p><p hidden>decoy</p><p style='display:none'>decoy</p></details><form>decoy</form>"}"#
+        let r = read_request(.Markdown, body, "")?
+        let response = render(r.job)
+        assert response.ok()
+        let md = std.bytes.to_str(response.body)?
+        assert md.contains("2020 Example") && md.contains("Scope") && !md.contains("decoy")
+        assert (try read_request(.Text, body, "")).is_err()
+        for opt in ["article_only","main_only","prefer_markdown"] {
+            assert (try read_request(.Markdown, "", "url=example.test&clean_document&$opt")).is_err()
+        }
+    }
+}
+
 test "article only markdown keeps sibling table rows and omits competing dates" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cli = parse_batch(.Markdown, ["markdown","--article-only","example.test"])?

@@ -57,6 +57,7 @@ priv fn field_schema(name: str) -> str {
         "cookies" => r#"{"oneOf":[{"type":"object"},{"type":"array","items":{"type":"object"}}]}"#
         "prefer_markdown" => r#"{"type":"boolean","default":false,"description":"Markdown only. Prefer text/markdown to HTML on document requests."}"#
         "article_only" => r#"{"type":"boolean","default":false,"description":"Markdown only. Require a single main or article, excluding forms and navigation. Empty if missing or ambiguous. Incompatible with main_only and prefer_markdown."}"#
+        "clean_document" => r#"{"type":"boolean","default":false,"description":"Markdown only. Filter boilerplate across sections, expand details and retry empty output with fewer class filters. Incompatible with main_only, article_only and prefer_markdown."}"#
         "session" => r#"{"type":"string","maxLength":128,"description":"Bearer-like name of an in-memory cookie jar and HTTP cache. Compatible jobs can reuse network connections. Submit one request at a time."}"#
         "spec" => "{}"
         "outputs" => r#"{"type":"array","minItems":1,"maxItems":5,"uniqueItems":true,"items":{"enum":["screenshot","markdown","html","text","data"]},"description":"For render only. Include script for data."}"#

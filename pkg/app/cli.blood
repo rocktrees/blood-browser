@@ -68,6 +68,7 @@ priv fn page_spec() -> cli.Spec {
     flag(mut s, "prefer-markdown", "markdown: request text/markdown first, with HTML fallback")
     flag(mut s, "main-only", "Extract just the main content")
     flag(mut s, "article-only", "Markdown: keep one main or article and its tables, excluding forms and navigation")
+    flag(mut s, "clean-document", "Markdown: filter boilerplate across the document and expand details")
     option(mut s, "wait-until", "", "settled (default), load, domcontentloaded, networkidle0 or networkidle2")
     option(mut s, "wait-for", "", "Wait for a selector")
     option(mut s, "wait-function", "", "Wait for a truthy JavaScript expression")
@@ -147,7 +148,7 @@ priv fn batch(what: What, m: cli.Matches) -> Batch needs { std.sys.Fs } fails { 
         let key = if name == "timeout" { "timeout_ms" } else { name.replace("-", "_") }
         for v in values(m, name) { set_field(mut r, key, .Str(v.clone()), true)? }
     }
-    for name in ["landscape","print-background","header-footer","dark","full-page","transparent","main-only","article-only","prefer-markdown","insecure","json","timings"] {
+    for name in ["landscape","print-background","header-footer","dark","full-page","transparent","main-only","article-only","clean-document","prefer-markdown","insecure","json","timings"] {
         if has(m, name) { set_field(mut r, name.replace("-", "_"), .Bool(true), true)? }
     }
     if has(m, "viewport") {

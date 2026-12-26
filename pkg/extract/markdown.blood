@@ -44,6 +44,8 @@ priv struct Walk {
     want_links: bool = true
     prune: bool = false
     article_only: bool = false
+    clean_document: bool = false
+    strict_classes: bool = false
     /// Texts that carry the link of an empty `<a>` with the same name, and those links: `hang_links`.
     hung: Map<u32, u32> = Map.new()
     carried: Set<u32> = Set.new()
@@ -57,6 +59,16 @@ pub fn markdown(doc: dom.Document, styles: Option<view css.Styles>, o: Options) 
 }
 
 pub fn markdown_at(doc: dom.Document, styles: Option<view css.Styles>, o: Options, root: base.NodeId) -> str {
+    let result = render_subtree(doc, styles, o, root, o.clean_document)
+    if o.clean_document && result.trim_view().is_empty() {
+        // A generic class like "widget" can enclose the whole document.
+        // Keep the same selector, visibility rules and structural exclusions.
+        return render_subtree(doc, styles, o, root, false)
+    }
+    result
+}
+
+priv fn render_subtree(doc: dom.Document, styles: Option<view css.Styles>, o: Options, root: base.NodeId, strict_classes: bool) -> str {
     if root.ix.to_u64() >= doc.nodes.len() { return "" }
     let k = Walk {
         w: Out { out: std.bytes.Bytes.with_capacity(16_384), base: base_of(doc, o.base_url), tmp: std.bytes.Bytes.new() }
@@ -67,6 +79,8 @@ pub fn markdown_at(doc: dom.Document, styles: Option<view css.Styles>, o: Option
         abbrs: Set.new()
         images: o.images
         want_links: o.links
+        clean_document: o.clean_document
+        strict_classes
     }
     if root != doc.root && excluded(doc, styles, root, k.tags, k.known) { return "" }
     let top = if o.article_only { article_node(doc, styles, root, k.tags, k.known) }
@@ -132,6 +146,7 @@ priv fn walk(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, to
 priv fn enter(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, mut f: Frame) -> bool {
     let n = f.node
     let tag = tag_of(k.tags, doc.nodes[n.ix])
+    if k.clean_document && document_noise(doc, n, tag, k.strict_classes) { return false }
     if k.prune && noise(doc, n) { return false }
     if k.article_only && interactive(doc, n) { return false }
     if tag is .Skip { return false }
@@ -279,7 +294,7 @@ priv fn enter(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, m
             if k.w.mid { k.w.space = true }
         }
         .Table => {
-            if k.table.on || !(k.w.flat is .No) || !is_data(doc, styles, k.tags, n, false) {
+            if k.table.on || !(k.w.flat is .No) || !is_data(doc, styles, k.tags, n, k.clean_document) {
                 f.act = .Block
                 brk(mut k.w, BR_BLANK)
             } else {
@@ -360,7 +375,7 @@ priv fn leave(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, f
         .Dd => brk(mut k.w, if k.w.flat is .No { BR_BLANK } else { BR_LINE })
         .Table => {
             let t = std.mem.replace(mut k.table, TableSt {})
-            finish_table(mut k.w, mut t)
+            finish_table(mut k.w, mut t, k.clean_document)
         }
         .Head => k.table.in_head = false
         .Row => {
@@ -395,6 +410,10 @@ priv fn leave(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, f
         }
     }
     pop_want(mut k.w, f.want.to_u64())
+    if k.clean_document && k.want_links && doc.is_element(f.node, base.atom.A) {
+        let next = doc.nodes[f.node.ix].next
+        if next.is_some() && doc.is_element(next, base.atom.A) { brk(mut k.w, BR_LINE) }
+    }
     k.mute = f.mute
     k.lines = f.lines
 }
