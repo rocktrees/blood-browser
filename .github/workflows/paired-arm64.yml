@@ -1,0 +1,43 @@
+name: Paired render Linux ARM64
+on:
+  push:
+    branches: [build/linux-arm64-paired]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'rocktrees/blood-browser'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare compiler and build
+        run: |
+          test "$(uname -m)" = aarch64
+          packaging/ci/provision-compiler-memory.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld fonts-liberation
+          ./install.sh build --prefix "$RUNNER_TEMP/stage"
+      - name: Run native smoke tests and record build identity
+        run: |
+          program="$RUNNER_TEMP/stage/bin/blood-browser"
+          "$program" version
+          python3 -B tests/smoke/paired.py "$program"
+          python3 -B tests/smoke/document.py "$program"
+          node tests/smoke/article.mjs "$program"
+          mkdir artifact
+          cp "$program" artifact/blood-browser
+          git rev-parse HEAD > artifact/REVISION
+          cd artifact
+          sha256sum blood-browser REVISION | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: paired-linux-arm64-${{ github.sha }}
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 7
