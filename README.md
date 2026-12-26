@@ -93,6 +93,7 @@ npx -y @context-dot-dev/blood-browser html example.com
 | Get clean Markdown | `blood-browser markdown example.com` |
 | Extract a single article (experimental fork) | `blood-browser markdown --article-only example.com` · [Behavior and tests](docs/ARTICLE-ONLY.md) |
 | Keep multiple sections (experimental fork) | `blood-browser markdown --clean-document example.com` · [Behavior and comparison](docs/CLEAN-DOCUMENT.md) |
+| Get clean Markdown, plain text and omission warnings (experimental fork) | `blood-browser render --outputs markdown,text --clean-document example.com` · [Response and tests](docs/PAIRED-RENDER.md) |
 | List the links | `blood-browser links example.com` |
 | Pull out just the data you want | `blood-browser extract example.com --spec '{"about":"p"}'` |
 | Run JavaScript on the page | `blood-browser eval example.com --script 'document.title'` |

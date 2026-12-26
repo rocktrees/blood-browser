@@ -1,5 +1,23 @@
 namespace app
 
+test "document pair validates render requests and shares a scoped disclosure snapshot" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--outputs","markdown,text","--clean-document","example.test"])?
+        let saved = Job.decode(cli.job.encode())?
+        assert saved.clean_document && saved.outputs.contains(.Markdown) && saved.outputs.contains(.Text)
+        let body = r#"{"clean_document":true,"outputs":["text","markdown"],"javascript":false,"selector":"main","html":"<p>Outside</p><main><details><summary>Range</summary><p>Keep <b>cold</b>.</p><span hidden>Noise</span></details></main>"}"#
+        let req = read_request(.Render, body, "")?
+        let response = render(req.job)
+        assert response.ok()
+        let pair = std.json.decode<extract.DocumentPair>(std.bytes.to_str(response.body)?)?
+        assert !pair.fallback && pair.markdown.contains("Keep **cold**.") && pair.text.contains("Keep cold.")
+        assert !pair.markdown.contains("Noise") && !pair.text.contains("Outside")
+        for outputs in ["[]", r#"["markdown"]"#, r#"["text","html"]"#, r#"["text","markdown","html"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"X\",\"clean_document\":true,\"outputs\":$outputs}", "")).is_err()
+        }
+    }
+}
+
 test "clean document markdown expands disclosure content and rejects ambiguous options" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cli = parse_batch(.Markdown, ["markdown","--clean-document","example.test"])?

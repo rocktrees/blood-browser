@@ -5,6 +5,10 @@ Use `markdown --clean-document` or `POST /v1/markdown` with
 article landmark. The option defaults to false. It conflicts with
 `main_only`, `article_only` and `prefer_markdown`.
 
+To obtain a second representation and omission warnings in one request,
+see [paired render](PAIRED-RENDER.md). The single Markdown command still
+returns only Markdown.
+
 ```sh
 ./install.sh build --prefix "$PWD/out"
 out/bin/blood-browser markdown --clean-document --no-js \

@@ -149,7 +149,7 @@ priv fn page_options(job: Job) -> web.PageOptions {
     if job.what is .Pdf && print.paper(job.paper,job.margin,job.landscape,job.scale.to_f32(),[]) is .Some(paper) {
         size = paper.viewport()
     }
-    let reads = job.what is .Markdown | .Text | .Links | .Extract | .Tables
+    let reads = job.what is .Markdown | .Text | .Links | .Extract | .Tables || (job.what is .Render && job.clean_document)
     let watched = !job.actions.is_empty() || !job.wait_function.is_empty() || !job.wait_selector.is_empty()
     web.PageOptions {
         native_depth: job.native_depth
@@ -240,6 +240,12 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
             let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
             text_output("application/json", extract.metadata_at(page.host.doc, root))
         }
+        .Render if job.clean_document => {
+            page.host.ensure_style()
+            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
+            let o = extract.Options { base_url: base_of(page), clean_document: true, links: job.links, images: job.images }
+            text_output("application/json", page_markdown(page.host, o, root, true))
+        }
         .Markdown | .Text | .Links | .Extract | .Tables => {
             let start = std.perf.now_ns()
             page.host.ensure_style()
@@ -283,7 +289,7 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
 
 /// Closed details hide children in both the tree walk and the style cascade.
 /// Open them in a private snapshot so author visibility rules still apply.
-priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId) -> str {
+priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired: bool = false) -> str {
     if o.clean_document {
         let closed: Vec<base.NodeId> = []
         let n = root
@@ -296,9 +302,11 @@ priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId) -> str
             for node in closed { snapshot.set_attr(node, base.atom.OPEN, "") }
             let engine = h.view.css.clone()
             let styles = engine.style_all(mut snapshot)
+            if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(snapshot, .Some(styles), o, root)) }
             return extract.markdown_at(snapshot, .Some(styles), o, root)
         }
     }
+    if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(h.doc, .Some(h.view.styles), o, root)) }
     extract.markdown_at(h.doc, .Some(h.view.styles), o, root)
 }
 

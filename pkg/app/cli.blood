@@ -68,7 +68,7 @@ priv fn page_spec() -> cli.Spec {
     flag(mut s, "prefer-markdown", "markdown: request text/markdown first, with HTML fallback")
     flag(mut s, "main-only", "Extract just the main content")
     flag(mut s, "article-only", "Markdown: keep one main or article and its tables, excluding forms and navigation")
-    flag(mut s, "clean-document", "Markdown: filter boilerplate across the document and expand details")
+    flag(mut s, "clean-document", "Clean Markdown, or render --outputs markdown,text with fallback warnings")
     option(mut s, "wait-until", "", "settled (default), load, domcontentloaded, networkidle0 or networkidle2")
     option(mut s, "wait-for", "", "Wait for a selector")
     option(mut s, "wait-function", "", "Wait for a truthy JavaScript expression")

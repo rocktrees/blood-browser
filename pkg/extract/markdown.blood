@@ -46,6 +46,7 @@ priv struct Walk {
     article_only: bool = false
     clean_document: bool = false
     strict_classes: bool = false
+    paired: bool = false
     /// Texts that carry the link of an empty `<a>` with the same name, and those links: `hang_links`.
     hung: Map<u32, u32> = Map.new()
     carried: Set<u32> = Set.new()
@@ -68,7 +69,7 @@ pub fn markdown_at(doc: dom.Document, styles: Option<view css.Styles>, o: Option
     result
 }
 
-priv fn render_subtree(doc: dom.Document, styles: Option<view css.Styles>, o: Options, root: base.NodeId, strict_classes: bool) -> str {
+priv fn render_subtree(doc: dom.Document, styles: Option<view css.Styles>, o: Options, root: base.NodeId, strict_classes: bool, paired: bool = false) -> str {
     if root.ix.to_u64() >= doc.nodes.len() { return "" }
     let k = Walk {
         w: Out { out: std.bytes.Bytes.with_capacity(16_384), base: base_of(doc, o.base_url), tmp: std.bytes.Bytes.new() }
@@ -81,6 +82,7 @@ priv fn render_subtree(doc: dom.Document, styles: Option<view css.Styles>, o: Op
         want_links: o.links
         clean_document: o.clean_document
         strict_classes
+        paired
     }
     if root != doc.root && excluded(doc, styles, root, k.tags, k.known) { return "" }
     let top = if o.article_only { article_node(doc, styles, root, k.tags, k.known) }
@@ -88,7 +90,8 @@ priv fn render_subtree(doc: dom.Document, styles: Option<view css.Styles>, o: Op
     if top.is_none() { return "" }
     k.article_only = o.article_only
     k.prune = o.article_only || (o.main_only && top != root)
-    if o.links { hang_links(mut k, doc, styles) }
+    // Do not transfer a link from outside the selected, filtered subtree.
+    if o.links && !paired { hang_links(mut k, doc, styles) }
     walk(mut k, doc, styles, top)
     let out = std.mem.take(mut k.w.out)
     if out.len() > 0 { out.push_byte('\n') }
@@ -146,6 +149,7 @@ priv fn walk(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, to
 priv fn enter(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, mut f: Frame) -> bool {
     let n = f.node
     let tag = tag_of(k.tags, doc.nodes[n.ix])
+    if k.paired && (concealed(doc, n) || tag is .Script) { return false }
     if k.clean_document && document_noise(doc, n, tag, k.strict_classes) { return false }
     if k.prune && noise(doc, n) { return false }
     if k.article_only && interactive(doc, n) { return false }
@@ -155,6 +159,7 @@ priv fn enter(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, m
         return false
     }
     let vis = shows(doc, styles, n, tag, k.known)
+    if k.paired && vis is .No | .Mark { return false }
     if vis is .No {
         // Formulas keep their source in a hidden element beside a picture of them.
         let m = hidden_math(doc, n)
@@ -384,7 +389,7 @@ priv fn leave(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, f
         }
         .Cell => {
             // A cell without a word can still say yes or no.
-            if k.table.cells.len() > 0 && k.table.cells[k.table.cells.len() - 1].from == k.w.out.len() {
+            if !k.paired && k.table.cells.len() > 0 && k.table.cells[k.table.cells.len() - 1].from == k.w.out.len() {
                 let mark = cell_mark(doc, styles, k.tags, f.node)
                 if !mark.is_empty() { write_text(mut k.w, mark, false) }
             }
@@ -1275,7 +1280,7 @@ priv fn code_block(k: Walk, doc: dom.Document, n: base.NodeId) -> bool {
 
 priv fn put_pre(mut k: Walk, doc: dom.Document, n: base.NodeId, styles: Option<view css.Styles>) {
     k.w.tmp.clear()
-    code_text(mut k.w.tmp, doc, k.tags, n, styles, k.known)
+    code_text(mut k.w.tmp, doc, k.tags, n, styles, k.known, k.paired, k.strict_classes)
     fenced(mut k.w, language(doc, n))
 }
 

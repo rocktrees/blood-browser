@@ -33,6 +33,9 @@ priv struct Reader {
     slot: base.NodeId = base.NO_NODE
     prune: bool = false
     article_only: bool = false
+    paired: bool = false
+    strict_classes: bool = false
+    omissions: Omissions = Omissions {}
     /// A sign was left out here.
     mark: bool = false
 }
@@ -61,10 +64,23 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
         if x.kind is .Element {
             e.tag = tag_of(tags, x)
             if e.tag is .Skip | .Script | .Rp && x.name != base.atom.AREA { continue }
+            if r.paired && document_noise(d, n, e.tag, r.strict_classes) {
+                if !landmark_noise(d, n) && !(e.tag is .Input | .Button | .Dialog) {
+                    note_omission(mut r.omissions, d, tags, n, false)
+                }
+                r.mark = true
+                continue
+            }
             if r.prune && noise(d, n) { continue }
             if r.article_only && interactive(d, n) { continue }
             if e.tag is .Dialog && st.is_none() && !d.has_attr(n, base.atom.OPEN) { continue }
             let v = shows(d, st, n, e.tag, known)
+            if r.paired && v is .Invisible && e.tag is .Cell | .RowGroup | .Tr { r.omissions.partial_grid = true }
+            if r.paired && (v is .No | .Mark || concealed(d, n)) {
+                note_omission(mut r.omissions, d, tags, n, true)
+                r.mark = true
+                continue
+            }
             if v is .Mark && !d.text_content(n).trim().is_empty() { r.mark = true }
             if v is .No | .Mark { continue }
             e.mute = v is .Invisible
@@ -123,6 +139,10 @@ priv fn collapse(s: str) -> str {
 
 priv fn visible_text(d: dom.Document, st: Option<view css.Styles>, top: base.NodeId, tags: [Tag], known: [ClassFlag], prune: bool, alt: bool) -> str {
     let r = Reader { at: top, prune }
+    read_plain(mut r, d, st, tags, known, alt)
+}
+
+priv fn read_plain(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, tags: [Tag], known: [ClassFlag], alt: bool) -> str {
     let p = Plain { bytes: std.bytes.Bytes.new() }
     let modes: Vec<(css.WhiteSpace, css.TextTransform)> = [(.Normal, .None)]
     while read_event(mut r, d, st, tags, known) is .Some(e) {

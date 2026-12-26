@@ -1,0 +1,44 @@
+namespace extract
+
+test "document pair keeps plain phrases beside markup with the same filtering" {
+    let d = page("<nav>Noise</nav><p>Read <b>this</b> first.</p><form>Noise</form><a href='next'>Next</a>")
+    let p = document_pair(d, .None, Options {}, d.root)
+    assert !p.fallback && p.warnings.is_empty()
+    assert p.markdown.contains("Read **this** first.") && p.markdown.contains("[Next](https://example.org/a/next)")
+    assert p.text.contains("Read this first.") && !p.text.contains("https:")
+    assert !p.text.contains("Noise") && !p.markdown.contains("Noise")
+}
+
+test "document pair identifies hidden structures without publishing their contents" {
+    for hint in ["hidden", "class='hidden'", "aria-hidden='true'", "style='display:none'"] {
+        let d = page("<p>Visible</p><section $hint><dl><dt>Secret</dt><dd>Other</dd></dl></section>")
+        let p = document_pair(d, .None, Options {}, d.root)
+        assert p.fallback && p.warnings.contains("hidden_structure")
+        assert p.markdown.trim() == "Visible" && p.text.trim() == "Visible"
+    }
+}
+
+test "document pair withholds a partial grid and keeps a complete row span" {
+    let prefix = "<table><tr><th>Type</th><th>Range</th></tr>"
+    let d = page("${prefix}<tr><td hidden>Missing</td><td>12</td></tr></table>")
+    let p = document_pair(d, .None, Options {}, d.root)
+    assert p.fallback && p.warnings.contains("partial_grid")
+    assert p.text.is_empty() && p.markdown.is_empty()
+    let full = page("${prefix}<tr><td rowspan='2'>A</td><td>12</td></tr><tr><td>14</td></tr></table>")
+    let ok = document_pair(full, .None, Options {}, full.root)
+    assert !ok.fallback && ok.markdown.contains("| A | 14 |")
+}
+
+test "document pair reports soft recovery, dropped prose and filtered tables" {
+    let d = page("<div class='widget'><p>Recovered</p></div>")
+    let p = document_pair(d, .None, Options {}, d.root)
+    assert p.fallback && p.warnings.contains("relaxed_classes")
+    assert p.text == "Recovered" && p.markdown.trim() == "Recovered"
+    let long = ""
+    for _ in 0..30 { long.push("Passage ") }
+    let both = page("<p>Visible</p><div class='widget'>$long</div><div hidden>$long</div><form><table><tr><td>Other</td></tr></table></form>")
+    let q = document_pair(both, .None, Options {}, both.root)
+    assert q.fallback && q.warnings.contains("filtered_prose") && q.warnings.contains("hidden_prose")
+    assert q.warnings.contains("filtered_structure")
+    assert q.text == "Visible" && q.markdown.trim() == "Visible"
+}
