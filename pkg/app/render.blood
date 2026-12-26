@@ -245,7 +245,7 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
             page.host.ensure_style()
             if job.timings { page.host.clock.add("extraction style", (std.perf.now_ns() - start) / 1000) }
             page.host.clock.start()
-            let o = extract.Options { base_url: base_of(page), main_only: job.main_only, links: job.links, images: job.images }
+            let o = extract.Options { base_url: base_of(page), main_only: job.main_only, article_only: job.article_only, links: job.links, images: job.images }
             let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
             if what is .Extract {
                 let data = extract.select_styled_at(page.host.doc, .Some(page.host.view.styles), job.spec, root)

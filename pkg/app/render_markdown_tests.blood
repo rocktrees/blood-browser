@@ -1,5 +1,23 @@
 namespace app
 
+test "article only markdown keeps sibling table rows and omits competing dates" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Markdown, ["markdown","--article-only","example.test"])?
+        assert Job.decode(cli.job.encode())?.article_only
+        let body = r#"{"article_only":true,"javascript":false,"html":"<main><h1>2020 Example</h1><article><p>Check when cold.</p><form>2018 decoy</form></article><table><tr><th>Model</th><th>Amount</th></tr><tr><td>A</td><td>4.2 L</td></tr><tr><td>B</td><td>4.8 L</td></tr></table><p hidden>hidden</p></main>"}"#
+        let r = read_request(.Markdown, body, "")?
+        let response = render(r.job)
+        assert response.ok()
+        let md = std.bytes.to_str(response.body)?
+        assert md.contains("2020 Example") && md.contains("Check when cold.")
+        assert md.contains("| A | 4.2 L |") && md.contains("| B | 4.8 L |")
+        assert !md.contains("decoy") && !md.contains("hidden")
+        assert (try read_request(.Text, body, "")).is_err()
+        assert (try read_request(.Markdown, "", "url=example.test&article_only&main_only")).is_err()
+        assert (try read_request(.Markdown, "", "url=example.test&article_only&prefer_markdown")).is_err()
+    }
+}
+
 test "Markdown negotiation is opt in and survives the worker protocol" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let normal = parse_batch(.Markdown, ["markdown","example.test"])?

@@ -91,6 +91,7 @@ npx -y @context-dot-dev/blood-browser html example.com
 | --- | --- |
 | Get the HTML | `blood-browser html example.com` |
 | Get clean Markdown | `blood-browser markdown example.com` |
+| Extract a single article (experimental fork) | `blood-browser markdown --article-only example.com` · [Behavior and tests](docs/ARTICLE-ONLY.md) |
 | List the links | `blood-browser links example.com` |
 | Pull out just the data you want | `blood-browser extract example.com --spec '{"about":"p"}'` |
 | Run JavaScript on the page | `blood-browser eval example.com --script 'document.title'` |

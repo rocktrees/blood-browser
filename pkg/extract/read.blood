@@ -32,6 +32,7 @@ priv struct Reader {
     at: base.NodeId
     slot: base.NodeId = base.NO_NODE
     prune: bool = false
+    article_only: bool = false
     /// A sign was left out here.
     mark: bool = false
 }
@@ -61,6 +62,7 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
             e.tag = tag_of(tags, x)
             if e.tag is .Skip | .Script | .Rp && x.name != base.atom.AREA { continue }
             if r.prune && noise(d, n) { continue }
+            if r.article_only && interactive(d, n) { continue }
             if e.tag is .Dialog && st.is_none() && !d.has_attr(n, base.atom.OPEN) { continue }
             let v = shows(d, st, n, e.tag, known)
             if v is .Mark && !d.text_content(n).trim().is_empty() { r.mark = true }

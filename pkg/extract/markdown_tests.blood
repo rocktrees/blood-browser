@@ -79,3 +79,45 @@ test "deep wrappers are not call frames" {
     assert markdown(d, .None, Options { main_only: true }) == "deep\n"
     assert text(d, .None, Options {}) == "deep"
 }
+
+test "article only selects a single landmark and removes interactive decoys" {
+    let d = dom.Document.new()
+    let root = d.root
+    let _ = el(mut d, root, "p", "Outside")
+    let form = el(mut d, root, "form", "")
+    let _ = el(mut d, form, "article", "Form teaser")
+    let o = Options { article_only: true }
+    assert markdown(d, .None, o) == ""
+    let main = el(mut d, root, "main", "")
+    let _ = el(mut d, main, "h1", "2020 Example")
+    let a = el(mut d, main, "article", "Scope")
+    for name in ["nav", "footer", "aside", "form", "button", "search"] {
+        let _ = el(mut d, a, name, "2018 decoy")
+    }
+    let search = el(mut d, main, "div", "2017 decoy")
+    d.set_attr(search, base.atom.ROLE, "search")
+    let _ = el(mut d, main, "p", "Units")
+    let result = markdown(d, .None, o)
+    assert result.contains("2020 Example") && result.contains("Scope") && result.contains("Units")
+    assert !result.contains("decoy") && !result.contains("Outside")
+    assert markdown(d, .None, Options {}).contains("Outside")
+    let _ = el(mut d, main, "article", "Next article")
+    assert markdown(d, .None, o) == ""
+    assert markdown_at(d, .None, o, a).trim() == "Scope"
+}
+
+test "article only accepts standalone roles and rejects competing mains" {
+    let d = dom.Document.new()
+    let root = d.root
+    let a = el(mut d, root, "div", "Article content")
+    d.set_attr(a, base.atom.ROLE, "article")
+    let o = Options { article_only: true }
+    assert markdown(d, .None, o).trim() == "Article content"
+    let _ = el(mut d, root, "article", "More")
+    assert markdown(d, .None, o) == ""
+    let m = el(mut d, root, "div", "Content")
+    d.set_attr(m, base.atom.ROLE, "main")
+    assert markdown(d, .None, o).trim() == "Content"
+    let _ = el(mut d, root, "main", "Ambiguous")
+    assert markdown(d, .None, o) == ""
+}

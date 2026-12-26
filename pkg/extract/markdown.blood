@@ -43,6 +43,7 @@ priv struct Walk {
     images: bool = true
     want_links: bool = true
     prune: bool = false
+    article_only: bool = false
     /// Texts that carry the link of an empty `<a>` with the same name, and those links: `hang_links`.
     hung: Map<u32, u32> = Map.new()
     carried: Set<u32> = Set.new()
@@ -68,8 +69,11 @@ pub fn markdown_at(doc: dom.Document, styles: Option<view css.Styles>, o: Option
         want_links: o.links
     }
     if root != doc.root && excluded(doc, styles, root, k.tags, k.known) { return "" }
-    let top = if o.main_only { main_node(doc, styles, root, k.tags, k.known) } else { root }
-    k.prune = o.main_only && top != root
+    let top = if o.article_only { article_node(doc, styles, root, k.tags, k.known) }
+              else if o.main_only { main_node(doc, styles, root, k.tags, k.known) } else { root }
+    if top.is_none() { return "" }
+    k.article_only = o.article_only
+    k.prune = o.article_only || (o.main_only && top != root)
     if o.links { hang_links(mut k, doc, styles) }
     walk(mut k, doc, styles, top)
     let out = std.mem.take(mut k.w.out)
@@ -129,6 +133,7 @@ priv fn enter(mut k: Walk, doc: dom.Document, styles: Option<view css.Styles>, m
     let n = f.node
     let tag = tag_of(k.tags, doc.nodes[n.ix])
     if k.prune && noise(doc, n) { return false }
+    if k.article_only && interactive(doc, n) { return false }
     if tag is .Skip { return false }
     if tag is .Script {
         script_math(mut k, doc, n)
