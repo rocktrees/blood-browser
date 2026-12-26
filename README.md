@@ -91,9 +91,7 @@ npx -y @context-dot-dev/blood-browser html example.com
 | --- | --- |
 | Get the HTML | `blood-browser html example.com` |
 | Get clean Markdown | `blood-browser markdown example.com` |
-| Extract a single article (experimental fork) | `blood-browser markdown --article-only example.com` · [Behavior and tests](docs/ARTICLE-ONLY.md) |
-| Keep multiple sections (experimental fork) | `blood-browser markdown --clean-document example.com` · [Behavior and comparison](docs/CLEAN-DOCUMENT.md) |
-| Get clean Markdown, plain text and omission warnings (experimental fork) | `blood-browser render --outputs markdown,text --clean-document example.com` · [Response and tests](docs/PAIRED-RENDER.md) |
+| Choose an experimental extraction mode in this fork | [Single article, whole document or paired output](#choosing-an-extraction-mode-in-this-fork) |
 | List the links | `blood-browser links example.com` |
 | Pull out just the data you want | `blood-browser extract example.com --spec '{"about":"p"}'` |
 | Run JavaScript on the page | `blood-browser eval example.com --script 'document.title'` |
@@ -102,6 +100,24 @@ npx -y @context-dot-dev/blood-browser html example.com
 | Start a server for your scripts | `blood-browser serve` |
 
 `blood-browser --help` lists everything.
+
+### Choosing an extraction mode in this fork
+
+Build this branch with `./install.sh build --prefix "$PWD/out"` and run
+`out/bin/blood-browser` with one of the commands below. The upstream
+release installer does not include these experimental options.
+
+| When to use it | Command | What to check |
+| --- | --- | --- |
+| You need [one article](docs/ARTICLE-ONLY.md) and its adjacent tables. | `markdown --article-only example.com` | Empty output means the page may lack a unique article. Try a narrower `--selector` or another extractor. |
+| The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
+| You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
+
+In the [short-page comparison](docs/PAIRED-RENDER.md#selected-public-page-comparison),
+14 of 39 pages passed the paired-output checks. Preserving all reference
+matches required fallback on the other 25. Running both converters on those
+pages increased total conversion time by 28%. The browser reports warnings;
+the caller decides when to invoke another extractor.
 
 ## Use it with your tools
 
