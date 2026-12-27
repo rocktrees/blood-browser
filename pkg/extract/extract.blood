@@ -7,6 +7,10 @@ pub struct Options {
     pub base_url: str = ""
     /// Drop navigation, sidebars, cookie banners and other boilerplate.
     pub main_only: bool = false
+    /// Markdown only. Require a single semantic region; keep sibling tables.
+    pub article_only: bool = false
+    /// Markdown only. Filter across the requested subtree without selecting one landmark.
+    pub clean_document: bool = false
     pub links: bool = true
     pub images: bool = true
 }

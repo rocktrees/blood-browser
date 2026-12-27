@@ -1,0 +1,78 @@
+namespace extract
+
+test "omissions refine only root locations and distinguish nested and sibling containers" {
+    let panel = "<span hidden role=tabpanel>Private</span>"
+    let d = page("<p>Read</p><div>$panel<div>$panel</div>$panel</div><div>$panel</div>$panel")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions.len() == 5 && p.fallback && p.warnings.len() == 1
+    for i in 0..4 { assert p.omissions[i].scope_kind == "div" }
+    assert p.omissions[0].scope_node == p.omissions[2].scope_node
+    assert p.omissions[0].scope_node != p.omissions[1].scope_node
+    assert p.omissions[0].scope_node != p.omissions[3].scope_node
+    assert p.omissions[4].scope_kind == "root" && p.omissions[4].scope_node == d.root.ix
+}
+
+test "omissions prefer semantic scope over wrappers and never release a damaged table" {
+    let table = "<table><tr><td hidden>Private<td>01</table>"
+    let d = page("<div>$table</div><main><div>$table</div><article><div>$table</div></article></main>")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions.len() == 3 && p.omissions[0].scope_kind == "table"
+    assert p.omissions[1].scope_kind == "main" && p.omissions[2].scope_kind == "article"
+    assert p.text.is_empty() && p.markdown.is_empty() && p.warnings.contains("partial_grid")
+}
+
+test "omissions belong to the nearest entered scope even across repeated siblings" {
+    let panel = "<div hidden id='private'><dl><dt>Private</dt><dd>42</dd></dl></div>"
+    let d = page("<main>Here<article><section>A$panel$panel</section><section>B$panel</section>$panel</article>$panel</main>")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.fallback && p.warnings.len() == 1 && p.warnings[0] == "hidden_structure"
+    assert p.omissions.len() == 5 && !p.omissions_truncated
+    assert p.omissions[0].scope_kind == "section" && p.omissions[0].scope_node == p.omissions[1].scope_node
+    assert p.omissions[0].node != p.omissions[1].node && p.omissions[2].scope_node != p.omissions[1].scope_node
+    assert p.omissions[3].scope_kind == "article" && p.omissions[4].scope_kind == "main"
+    let json = std.json.encode<OmissionReport>(p)
+    assert !json.contains("Private") && !json.contains("private")
+}
+
+test "omissions preserve threshold and structure precedence without claiming a preceding heading" {
+    let long = ""
+    for _ in 0..80 { long.push("é") }
+    let d = page("<h2>First</h2><div hidden>short</div><div hidden>$long</div><form>$long<dl></dl></form><div class='widget'>$long</div>")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions.len() == 3 && p.omissions[0].scope_kind == "root" && p.omissions[0].scope_node == d.root.ix
+    assert p.omissions[0].warnings[0] == "hidden_prose" && p.omissions[1].warnings[0] == "filtered_structure"
+    assert p.omissions[2].warnings[0] == "filtered_prose" && !p.text.contains("é")
+}
+
+test "omissions stop recording at 128 but still suppress a later partial grid" {
+    let html = "<p>Public</p>"
+    for _ in 0..128 { html.push("<div hidden role=tabpanel></div>") }
+    let first = page(html)
+    let at_limit = document_omissions(first, .None, Options {}, first.root)
+    assert at_limit.omissions.len() == 128 && !at_limit.omissions_truncated
+    let d = page("$html<table><tr><td>OK<td hidden>Private</table>")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions_truncated && p.omissions.len() == 128
+    assert p.fallback && p.warnings.contains("partial_grid") && p.text.is_empty() && p.markdown.is_empty()
+}
+
+test "omissions keep global warnings separate and preserve the pair" {
+    for html in ["<p>OK</p>", "<div class=widget>Visible</div>", "<p hidden>Only</p>",
+                 "<nav><table></table></nav><p>OK</p>", "<section hidden><table></table></section>",
+                 "<section><table><tr><td hidden>Hidden<td>02</table></section>"] {
+        let d = page(html)
+        let p = document_omissions(d, .None, Options {}, d.root)
+        let pair = document_pair(d, .None, Options {}, d.root)
+        assert p.markdown == pair.markdown && p.text == pair.text && p.fallback == pair.fallback
+        assert p.warnings.len() == pair.warnings.len()
+        for i in 0..pair.warnings.len() { assert p.warnings[i] == pair.warnings[i] }
+        if p.warnings.contains("partial_grid") {
+            assert p.omissions.len() == 1 && p.omissions[0].warnings.len() == 2
+            assert p.omissions[0].warnings[1] == "partial_grid"
+        } else if p.warnings.contains("hidden_structure") {
+            assert p.omissions[0].scope_kind == "root"
+        } else {
+            assert p.omissions.is_empty()
+        }
+    }
+}

@@ -1,0 +1,242 @@
+namespace extract
+
+/// Source indexes refer to this snapshot only. Column order and spelling matter.
+@derive(std.Json)
+pub struct RecordRow {
+    pub node: u32
+    pub values: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct RecordTable {
+    pub section_node: u32
+    pub table_node: u32 = 0
+    pub heading: str = ""
+    pub caption: str = ""
+    pub headers: Vec<str> = []
+    pub rows: Vec<RecordRow> = []
+    pub warnings: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct RecordDocument {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub tables: Vec<RecordTable> = []
+}
+
+priv fn flag_record(mut t: RecordTable, reason: str) {
+    note_field(mut t.warnings, reason)
+}
+
+priv struct RecordScope {
+    table: RecordTable
+    tables: u32 = 0
+    row: u32 = 0
+    scalar: ScalarReader = ScalarReader {}
+    names: Vec<str> = []
+    heading_seen: bool = false
+    caption_seen: bool = false
+    in_head: bool = false
+    head_seen: bool = false
+    inside: bool = false
+    in_row: bool = false
+}
+
+priv fn record_event(mut s: RecordScope, d: dom.Document, st: Option<view css.Styles>, e: Event) {
+    let n = e.n
+    let x: view dom.Node = d.nodes[n.ix]
+    if scalar_event(mut s.scalar, mut s.table.warnings, d, st, e) { return }
+    if s.scalar.field.is_some() {
+        let value = finish_scalar(mut s.scalar)
+        if e.tag is .Heading { s.table.heading = move value }
+        else if e.tag is .Caption { s.table.caption = move value }
+        else if s.row == 1 {
+            let key = std.text.lower(value)
+            if key.is_empty() || s.names.contains(key) { flag_record(mut s.table, "ambiguous_header") }
+            if s.names.len() >= 64 { flag_record(mut s.table, "record_limit"); return }
+            s.names.push(move key)
+            s.table.headers.push(move value)
+        } else if s.row > 1 && s.in_row && s.row <= 4097 {
+            let i = s.table.rows.len() - 1
+            if s.table.rows[i].values.len() >= 64 { flag_record(mut s.table, "record_limit"); return }
+            s.table.rows[i].values.push(move value)
+        }
+        return
+    }
+    if e.leave {
+        if e.tag is .Table { s.inside = false }
+        if e.tag is .RowGroup && s.in_head {
+            if s.row != 1 { flag_record(mut s.table, "ambiguous_header") }
+            s.in_head = false
+        }
+        if e.tag is .Tr {
+            if s.row == 1 && s.table.headers.len() < 2 { flag_record(mut s.table, "ambiguous_header") }
+            if s.row > 1 && s.row <= 4097 && s.table.rows[s.table.rows.len()-1].values.len() != s.table.headers.len() {
+                flag_record(mut s.table, "ragged_grid")
+            }
+            s.in_row = false
+        }
+        return
+    }
+    match e.tag {
+        .Heading => {
+            if s.heading_seen || s.tables > 0 { flag_record(mut s.table, "ambiguous_heading") }
+            s.heading_seen = true
+            s.scalar.field = n
+        }
+        .Table => {
+            s.tables += 1
+            if s.tables == 1 { s.table.table_node = n.ix }
+            else { flag_record(mut s.table, "multiple_tables") }
+            s.inside = true
+            let role = std.text.lower(attr_or(d, n, base.atom.ROLE).trim_view())
+            if (!role.is_empty() && role != "table") || attribute(d, n, "datatable") == "0" {
+                flag_record(mut s.table, "layout_table")
+            }
+        }
+        .RowGroup => {
+            if x.name == base.atom.TFOOT { flag_record(mut s.table, "footer_rows") }
+            if x.name == base.atom.THEAD {
+                if s.head_seen || s.row > 0 { flag_record(mut s.table, "ambiguous_header") }
+                s.in_head = true
+                s.head_seen = true
+            }
+        }
+        .Caption => {
+            if !s.inside || s.caption_seen || s.row > 0 { flag_record(mut s.table, "ambiguous_caption") }
+            s.caption_seen = true
+            s.scalar.field = n
+        }
+        .Tr => {
+            if !s.inside || s.in_row { flag_record(mut s.table, "ragged_grid") }
+            s.in_row = true
+            s.row += 1
+            if s.row > 4097 { flag_record(mut s.table, "record_limit") }
+            else if s.row > 1 { s.table.rows.push(RecordRow { node: n.ix }) }
+        }
+        .Cell => {
+            if !s.in_row { flag_record(mut s.table, "ragged_grid") }
+            let scope = attribute(d, n, "scope")
+            if (s.row == 1) != (x.name == base.atom.TH) || !attribute(d, n, "headers").is_empty()
+                || (!scope.is_empty() && (scope != "col" || s.row != 1)) {
+                flag_record(mut s.table, "ambiguous_header")
+            }
+            for key in [base.atom.COLSPAN, base.atom.ROWSPAN] {
+                if d.has_attr(n, key) && attr_or(d, n, key) != "1" { flag_record(mut s.table, "spanned_grid") }
+            }
+            s.scalar.field = n
+        }
+        .Img | .Media | .Svg | .Math => flag_record(mut s.table, "complex_field")
+        _ => {}
+    }
+}
+
+priv fn finish_scope(mut result: RecordDocument, mut labels: Vec<str>, mut s: RecordScope) {
+    if s.tables == 0 {
+        if (!s.table.warnings.is_empty() || s.heading_seen) && !result.warnings.contains("unbound_context") {
+            result.warnings.push("unbound_context")
+        }
+        return
+    }
+    let label = if s.heading_seen { std.text.lower(s.table.heading) } else { std.text.lower(s.table.caption) }
+    if label.is_empty() { flag_record(mut s.table, "missing_label") }
+    else {
+        for i in 0..labels.len() {
+            if labels[i] == label {
+                flag_record(mut s.table, "duplicate_label")
+                flag_record(mut result.tables[i], "duplicate_label")
+            }
+        }
+    }
+    labels.push(move label)
+    if s.table.rows.is_empty() { flag_record(mut s.table, "no_rows") }
+    result.tables.push(move s.table)
+    s.table = RecordTable { section_node: 0 }
+}
+
+/// The whole-page fallback is never relaxed. Only explicit sibling sections
+/// can fail independently. Unowned text or a hidden shared qualifier blocks all.
+pub fn document_records(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> RecordDocument {
+    let pair = document_pair(d, st, o, root)
+    let result = RecordDocument { markdown: move pair.markdown, text: move pair.text, fallback: pair.fallback, warnings: move pair.warnings }
+    if result.warnings.contains("excluded_root") || result.warnings.contains("relaxed_classes") {
+        result.markdown = ""
+        result.text = ""
+        return result
+    }
+    let tags = tag_table(d, st.is_some())
+    let known = class_flags(d)
+    let ancestor = d.nodes[root.ix].parent
+    while ancestor.is_some() {
+        let node: view dom.Node = d.nodes[ancestor.ix]
+        if node.kind is .Element && (record_hidden(d, st, ancestor) || document_noise(d, ancestor, tag_of(tags, node), true)) {
+            result.warnings.push("excluded_root")
+            result.markdown = ""
+            result.text = ""
+            result.fallback = true
+            return result
+        }
+        ancestor = node.parent
+    }
+    let r = Reader { at: root, paired: true, strict_classes: true, audit_fields: true }
+    let labels: Vec<str> = []
+    let explicit = false
+    let section = base.NO_NODE
+    let s = RecordScope { table: RecordTable { section_node: root.ix } }
+    while read_event(mut r, d, st, tags, known) is .Some(e) {
+        if r.omissions.partial_grid { flag_record(mut s.table, "partial_grid") }
+        if r.mark { flag_record(mut s.table, "omitted_content") }
+        r.mark = false
+        r.omissions = Omissions {}
+        if d.is_element(e.n, base.atom.SECTION) && !e.leave {
+            if section.is_some() || s.inside || s.scalar.field.is_some() {
+                flag_record(mut s.table, "nested_section")
+            } else {
+                if s.tables > 0 || !s.table.warnings.is_empty() || s.heading_seen {
+                    if !result.warnings.contains("unbound_context") { result.warnings.push("unbound_context") }
+                }
+                explicit = true
+                section = e.n
+                s = RecordScope { table: RecordTable { section_node: e.n.ix } }
+            }
+        }
+        record_event(mut s, d, st, e)
+        r.field_open = s.scalar.field.is_some()
+        if e.leave && e.n == section {
+            if s.tables > 0 && labels.len() >= 128 { result.warnings.push("record_limit"); break }
+            finish_scope(mut result, mut labels, mut s)
+            section = base.NO_NODE
+            s = RecordScope { table: RecordTable { section_node: root.ix } }
+        }
+    }
+    if !explicit { finish_scope(mut result, mut labels, mut s) }
+    else if s.tables > 0 || s.heading_seen || !s.table.warnings.is_empty() {
+        if !result.warnings.contains("unbound_context") { result.warnings.push("unbound_context") }
+    }
+    let shared = result.warnings.contains("unbound_context") || result.warnings.contains("record_limit")
+    let held = false
+    for i in 0..result.tables.len() {
+        if shared { flag_record(mut result.tables[i], "unbound_context") }
+        if !result.tables[i].warnings.is_empty() {
+            result.tables[i].headers = []
+            result.tables[i].rows = []
+            if result.tables[i].warnings.contains("invisible_content") || result.tables[i].warnings.contains("complex_field")
+                    || result.tables[i].warnings.contains("omitted_content") || result.tables[i].warnings.contains("joined_field") {
+                result.tables[i].heading = ""
+                result.tables[i].caption = ""
+            }
+            held = true
+        }
+    }
+    if held { result.warnings.push("held_table") }
+    if held || shared {
+        result.markdown = ""
+        result.text = ""
+    }
+    if result.tables.is_empty() { result.warnings.push("no_tables") }
+    result.fallback = !result.warnings.is_empty()
+    result
+}

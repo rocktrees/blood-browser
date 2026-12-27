@@ -2,7 +2,7 @@
 namespace extract
 
 /// The text of a `<pre>`: line feeds as they are, a line per block inside, no line-number gutter.
-priv fn code_text(mut out: std.bytes.Bytes, doc: dom.Document, tags: [Tag], top: base.NodeId, styles: Option<view css.Styles>, known: [ClassFlag]) {
+priv fn code_text(mut out: std.bytes.Bytes, doc: dom.Document, tags: [Tag], top: base.NodeId, styles: Option<view css.Styles>, known: [ClassFlag], paired: bool, strict: bool) {
     let start = out.len()
     let stack: Vec<Kids> = []
     let k = kids(doc, top, styles.is_some())
@@ -36,6 +36,7 @@ priv fn code_text(mut out: std.bytes.Bytes, doc: dom.Document, tags: [Tag], top:
             }
             .Element => {
                 let t = tag_of(tags, n)
+                if paired && (concealed(doc, at) || document_noise(doc, at, t, strict)) { at = next_kid(doc, at, slot); continue }
                 if !(shows(doc, styles, at, t, known) is .Yes) { at = next_kid(doc, at, slot); continue }
                 if t is .Br {
                     out.push_byte('\n')

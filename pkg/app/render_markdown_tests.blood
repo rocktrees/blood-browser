@@ -1,5 +1,118 @@
 namespace app
 
+test "omissions validate paired output, selector scope and closed disclosures" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--clean-document","--outputs","omissions,markdown,text","example.test"])?
+        assert Job.decode(cli.job.encode())?.outputs.contains(.Omissions)
+        let body = r#"{"html":"<main><aside hidden role=grid></aside><div><details><summary>Read</summary>Open<span hidden role=tabpanel>Private</span></details></div></main>","selector":"div","javascript":false,"outputs":["text","omissions","markdown"],"clean_document":true}"#
+        let req = read_request(.Render, body, "")?
+        let res = render(req.job)
+        assert res.ok()
+        let report = std.json.decode<extract.OmissionReport>(std.bytes.to_str(res.body)?)?
+        assert report.text.contains("Open") && !report.markdown.contains("Private")
+        assert report.fallback && report.omissions.len() == 1 && report.omissions[0].scope_kind == "root"
+        let ambiguous = read_request(.Render, r#"{"html":"<p>A</p><p>B</p>","outputs":["markdown","text","omissions"],"selector":"p","clean_document":true,"javascript":false}"#, "")?
+        assert !render(ambiguous.job).ok()
+        for opts in [r#"["omissions"]"#,r#"["text","omissions"]"#,r#"["markdown","text","omissions","grids"]"#,
+                     r#"["markdown","text","tables","omissions"]"#,r#"["omissions","text","omissions","markdown"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"x\",\"outputs\":$opts,\"clean_document\":true}", "")).is_err()
+        }
+        assert (try read_request(.Render, r#"{"html":"x","outputs":["markdown","text","omissions"]}"#, "")).is_err()
+    }
+}
+
+test "grid output is independent or paired and cannot bypass option checks" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--clean-document","--outputs","grids","example.test"])?
+        assert Job.decode(cli.job.encode())?.outputs.contains(.Grids)
+        let body = r#"{"html":"<main><details><h3>Size</h3><table><tr><th>In<th>Out<tr><td colspan=2>n/a</table></details></main>","javascript":false,"outputs":["grids"],"selector":"main","clean_document":true}"#
+        let req = read_request(.Render, body, "")?
+        let res = render(req.job)
+        assert res.ok()
+        let report = std.json.decode<extract.GridReport>(std.bytes.to_str(res.body)?)?
+        assert report.grids[0].heading == "Size" && report.grids[0].cells[2].colspan == 2
+        for opts in [r#"["grids","markdown"]"#,r#"["text","grids"]"#,r#"["tables","grids","text","markdown"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"x\",\"outputs\":$opts,\"clean_document\":true}", "")).is_err()
+        }
+        assert (try read_request(.Render, r#"{"html":"x","outputs":["grids"]}"#, "")).is_err()
+    }
+}
+
+test "record tables use the scoped expanded snapshot and require the clean pair" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--outputs","tables,text,markdown","--clean-document","example.test"])?
+        let saved = Job.decode(cli.job.encode())?
+        assert saved.clean_document && saved.outputs.contains(.Tables)
+        let body = r#"{"clean_document":true,"outputs":["text","tables","markdown"],"javascript":false,"selector":"main","html":"<aside>Decoy</aside><main><details><table><caption>Limits</caption><tr><th>Size</th><th>Qty</th></tr><tr><td>XL</td><td>03</td></tr></table></details></main>"}"#
+        let req = read_request(.Render, body, "")?
+        let response = render(req.job)
+        assert response.ok()
+        let result = std.json.decode<extract.RecordDocument>(std.bytes.to_str(response.body)?)?
+        assert !result.fallback && result.tables.len() == 1 && result.tables[0].caption == "Limits"
+        assert result.tables[0].rows[0].values[1] == "03" && !result.markdown.contains("Decoy")
+        let ambiguous = read_request(.Render, r#"{"html":"<section>A</section><section hidden>B</section>","outputs":["markdown","text","tables"],"clean_document":true,"selector":"section","javascript":false}"#, "")?
+        assert !render(ambiguous.job).ok()
+        for args in [r#"{"html":"X","outputs":["markdown","text","tables"]}"#,
+                     r#"{"html":"X","outputs":["markdown","tables"],"clean_document":true}"#,
+                     r#"{"html":"X","outputs":["markdown","text","tables","data"],"clean_document":true,"script":"1"}"#] {
+            assert (try read_request(.Render, args, "")).is_err()
+        }
+    }
+}
+
+test "document pair validates render requests and shares a scoped disclosure snapshot" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--outputs","markdown,text","--clean-document","example.test"])?
+        let saved = Job.decode(cli.job.encode())?
+        assert saved.clean_document && saved.outputs.contains(.Markdown) && saved.outputs.contains(.Text)
+        let body = r#"{"clean_document":true,"outputs":["text","markdown"],"javascript":false,"selector":"main","html":"<p>Outside</p><main><details><summary>Range</summary><p>Keep <b>cold</b>.</p><span hidden>Noise</span></details></main>"}"#
+        let req = read_request(.Render, body, "")?
+        let response = render(req.job)
+        assert response.ok()
+        let pair = std.json.decode<extract.DocumentPair>(std.bytes.to_str(response.body)?)?
+        assert !pair.fallback && pair.markdown.contains("Keep **cold**.") && pair.text.contains("Keep cold.")
+        assert !pair.markdown.contains("Noise") && !pair.text.contains("Outside")
+        for outputs in ["[]", r#"["markdown"]"#, r#"["text","html"]"#, r#"["text","markdown","html"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"X\",\"clean_document\":true,\"outputs\":$outputs}", "")).is_err()
+        }
+    }
+}
+
+test "clean document markdown expands disclosure content and rejects ambiguous options" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Markdown, ["markdown","--clean-document","example.test"])?
+        assert Job.decode(cli.job.encode())?.clean_document
+        let body = r#"{"clean_document":true,"javascript":false,"html":"<details><summary>Scope</summary><p>2020 Example</p><p hidden>decoy</p><p style='display:none'>decoy</p></details><form>decoy</form>"}"#
+        let r = read_request(.Markdown, body, "")?
+        let response = render(r.job)
+        assert response.ok()
+        let md = std.bytes.to_str(response.body)?
+        assert md.contains("2020 Example") && md.contains("Scope") && !md.contains("decoy")
+        assert (try read_request(.Text, body, "")).is_err()
+        for opt in ["article_only","main_only","prefer_markdown"] {
+            assert (try read_request(.Markdown, "", "url=example.test&clean_document&$opt")).is_err()
+        }
+    }
+}
+
+test "article only markdown keeps sibling table rows and omits competing dates" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Markdown, ["markdown","--article-only","example.test"])?
+        assert Job.decode(cli.job.encode())?.article_only
+        let body = r#"{"article_only":true,"javascript":false,"html":"<main><h1>2020 Example</h1><article><p>Check when cold.</p><form>2018 decoy</form></article><table><tr><th>Model</th><th>Amount</th></tr><tr><td>A</td><td>4.2 L</td></tr><tr><td>B</td><td>4.8 L</td></tr></table><p hidden>hidden</p></main>"}"#
+        let r = read_request(.Markdown, body, "")?
+        let response = render(r.job)
+        assert response.ok()
+        let md = std.bytes.to_str(response.body)?
+        assert md.contains("2020 Example") && md.contains("Check when cold.")
+        assert md.contains("| A | 4.2 L |") && md.contains("| B | 4.8 L |")
+        assert !md.contains("decoy") && !md.contains("hidden")
+        assert (try read_request(.Text, body, "")).is_err()
+        assert (try read_request(.Markdown, "", "url=example.test&article_only&main_only")).is_err()
+        assert (try read_request(.Markdown, "", "url=example.test&article_only&prefer_markdown")).is_err()
+    }
+}
+
 test "Markdown negotiation is opt in and survives the worker protocol" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let normal = parse_batch(.Markdown, ["markdown","example.test"])?

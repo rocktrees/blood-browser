@@ -1,0 +1,105 @@
+namespace extract
+
+/// Two projections of one subtree. A warning asks the caller to fall back,
+/// never to append the second representation to the first.
+@derive(std.Json)
+pub struct DocumentPair {
+    pub markdown: str = ""
+    pub text: str = ""
+    pub fallback: bool = false
+    pub warnings: Vec<str> = []
+}
+
+priv struct Omissions {
+    hidden_structure: bool = false
+    filtered_structure: bool = false
+    hidden_prose: bool = false
+    filtered_prose: bool = false
+    partial_grid: bool = false
+}
+
+/// A class can be the only hint when external stylesheets aren't available.
+priv fn concealed(d: dom.Document, n: base.NodeId) -> bool {
+    if attr_or(d, n, base.atom.ARIA_HIDDEN) == "true" { return true }
+    if d.atoms.find("hidden") is .Some(a) {
+        for c in d.nodes[n.ix].classes { if c == a { return true } }
+    }
+    false
+}
+
+/// Visit only skipped subtrees. Keep no omitted values, labels or attributes.
+/// A long block of text is a weaker signal than a structured panel.
+priv fn note_omission(mut r: Reader, d: dom.Document, tags: [Tag], root: base.NodeId, hidden: bool) {
+    let n = root
+    let bytes: u64 = 0
+    while n.is_some() {
+        let x: view dom.Node = d.nodes[n.ix]
+        if x.kind is .Element {
+            let tag = tag_of(tags, x)
+            if tag is .Skip | .Script | .Svg {
+                n = d.next_skipping(n, root)
+                continue
+            }
+            let role: view str = attr_or(d, n, base.atom.ROLE)
+            if tag is .Table | .RowGroup | .Tr | .Cell | .Dl | .Dt | .Dd || role is "tabpanel" | "table" | "grid" {
+                let partial = n == root && tag is .RowGroup | .Tr | .Cell
+                if partial { r.omissions.partial_grid = true }
+                if hidden { r.omissions.hidden_structure = true } else { r.omissions.filtered_structure = true }
+                locate_omission(mut r, d, root, if hidden { "hidden_structure" } else { "filtered_structure" }, partial)
+                return
+            }
+        } else if x.kind is .Text | .CData {
+            bytes += x.text.trim_view().len()
+        }
+        n = d.next_in(n, root)
+    }
+    if bytes >= 160 {
+        if hidden { r.omissions.hidden_prose = true } else { r.omissions.filtered_prose = true }
+        locate_omission(mut r, d, root, if hidden { "hidden_prose" } else { "filtered_prose" }, false)
+    }
+}
+
+pub fn document_pair(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> DocumentPair {
+    let r = Reader { at: root, paired: true }
+    read_pair(mut r, d, st, o)
+}
+
+priv fn read_pair(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, o: Options) -> DocumentPair {
+    let root = r.at
+    let tags = tag_table(d, st.is_some())
+    let known = class_flags(d)
+    if root.ix.to_u64() >= d.nodes.len() || excluded(d, st, root, tags, known) {
+        return DocumentPair { fallback: true, warnings: ["excluded_root"] }
+    }
+    let parent = d.nodes[root.ix].parent
+    while parent.is_some() {
+        let x: view dom.Node = d.nodes[parent.ix]
+        if x.kind is .Element && (concealed(d, parent) || document_noise(d, parent, tag_of(tags, x), false)) {
+            return DocumentPair { fallback: true, warnings: ["excluded_root"] }
+        }
+        parent = x.parent
+    }
+    let options = Options { clean_document: true, base_url: o.base_url.clone(), links: o.links, images: o.images }
+    let pair = DocumentPair {}
+    pair.markdown = render_subtree(d, st, options, root, true, true)
+    let strict = !pair.markdown.trim_view().is_empty()
+    if !strict {
+        pair.markdown = render_subtree(d, st, options, root, false, true)
+        pair.warnings.push("relaxed_classes")
+    }
+    r.strict_classes = strict
+    pair.text = read_plain(mut r, d, st, tags, known, false)
+    if r.omissions.hidden_structure { pair.warnings.push("hidden_structure") }
+    if r.omissions.filtered_structure { pair.warnings.push("filtered_structure") }
+    if r.omissions.hidden_prose { pair.warnings.push("hidden_prose") }
+    if r.omissions.filtered_prose { pair.warnings.push("filtered_prose") }
+    if r.omissions.partial_grid {
+        // Reporting a shorter row could associate a value with the wrong heading.
+        pair.warnings.push("partial_grid")
+        pair.markdown = ""
+        pair.text = ""
+    }
+    if pair.markdown.trim_view().is_empty() || pair.text.trim_view().is_empty() { pair.warnings.push("empty_view") }
+    pair.fallback = !pair.warnings.is_empty()
+    pair
+}

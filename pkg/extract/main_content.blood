@@ -1,10 +1,74 @@
 namespace extract
 
-priv fn noise(d: dom.Document, n: base.NodeId) -> bool {
+priv fn interactive(d: dom.Document, n: base.NodeId) -> bool {
+    let a = d.nodes[n.ix].name
+    if a == base.atom.FORM || a == base.atom.SEARCH || a == base.atom.BUTTON { return true }
+    let role: view str = attr_or(d, n, base.atom.ROLE)
+    role is "search" | "form" | "menu" | "menubar" | "dialog"
+}
+
+/// Prefer the enclosing main over a nested article: headings, units and data
+/// tables can be its siblings. Don't combine competing articles on a listing.
+priv fn article_node(d: dom.Document, st: Option<view css.Styles>, root: base.NodeId, tags: [Tag], known: [ClassFlag]) -> base.NodeId {
+    let r = Reader { at: root, prune: true, article_only: true }
+    let container = base.NO_NODE
+    let article = base.NO_NODE
+    let inside = false
+    let inner_articles: u64 = 0
+    let articles: u64 = 0
+    while read_event(mut r, d, st, tags, known) is .Some(e) {
+        if e.leave {
+            if e.n == container { inside = false }
+            continue
+        }
+        let x: view dom.Node = d.nodes[e.n.ix]
+        if !(x.kind is .Element) { continue }
+        let role: view str = attr_or(d, e.n, base.atom.ROLE)
+        if x.name == base.atom.MAIN || role == "main" {
+            if container.is_some() { return base.NO_NODE }
+            container = e.n
+            inside = true
+        }
+        if x.name == base.atom.ARTICLE || role == "article" {
+            if inside { inner_articles += 1 }
+            articles += 1
+            article = e.n
+        }
+    }
+    if container.is_some() && inner_articles <= 1 { return container }
+    if container.is_none() && articles == 1 { return article }
+    base.NO_NODE
+}
+
+priv fn landmark_noise(d: dom.Document, n: base.NodeId) -> bool {
     let a = d.nodes[n.ix].name
     if a == base.atom.NAV || a == base.atom.ASIDE || a == base.atom.FOOTER { return true }
     let role: view str = attr_or(d, n, base.atom.ROLE)
-    if role == "navigation" || role == "complementary" || role == "contentinfo" || role == "banner" { return true }
+    role == "navigation" || role == "complementary" || role == "contentinfo" || role == "banner"
+}
+
+/// Classify whole tokens, so e.g. "sidebar-specifications" remains readable.
+/// Never drop a single cell by class: this can shift later values left.
+priv fn document_noise(d: dom.Document, n: base.NodeId, tag: Tag, strict: bool) -> bool {
+    if tag is .Cell | .Tr | .RowGroup { return false }
+    if interactive(d, n) || landmark_noise(d, n) || tag is .Dialog | .Input { return true }
+    if d.is_element(n, base.atom.HEADER) {
+        let p = d.nodes[n.ix].parent
+        if p.is_some() && d.is_element(p, base.atom.BODY) { return true }
+    }
+    for key in [base.atom.ID, base.atom.CLASS] {
+        let v: view str = attr_or(d, n, key)
+        if v.is_empty() { continue }
+        for token in words(std.text.ascii_lower_str(base.own(v))) {
+            if token is "navbar" | "breadcrumbs" | "breadcrumb" | "cookie-banner" | "cookie-consent" | "share-buttons" | "related-posts" | "ads" | "menu" | "pagination" { return true }
+            if strict && token is "widget" | "sidebar" | "comments" | "popup" | "overlay" { return true }
+        }
+    }
+    false
+}
+
+priv fn noise(d: dom.Document, n: base.NodeId) -> bool {
+    if landmark_noise(d, n) { return true }
     for key in [base.atom.ID, base.atom.CLASS] {
         let v = std.text.ascii_lower_str(base.own(attr_or(d, n, key)))
         if v.is_empty() { continue }

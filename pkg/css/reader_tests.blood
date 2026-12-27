@@ -9,6 +9,7 @@ const READER_SHEET: str = """
     @layer a,b; @layer b{.lay{display:none}} @layer a{.lay{display:block!important}} .cv{display:block;content-visibility:hidden}
     .all{all:unset;color:red} .v{writing-mode:vertical-rl;block-size:1px;overflow:hidden;position:absolute} .paint{border:1px solid;margin:1px;outline:2px dotted} .deco{outline:2px dotted;z-index:3}
     .nest{color:green;& b{display:block;color:red}} .zoom{zoom:.5;position:absolute;overflow:auto;height:2px}
+    .transparent{opacity:0}
     """
 
 /// What pkg/extract reads of an element's style.
@@ -18,7 +19,7 @@ priv fn read_by_extractors(s: Styles, n: base.NodeId) -> str {
     let c = s.pool[ix]
     let t = s.texts[c.text]
     let size = [dim_px(c.width), dim_px(c.height), dim_px(c.max_width), dim_px(c.max_height)]
-    "${std.text.show(c.display)} ${std.text.show(c.display_original)} ${c.content_visibility_hidden} ${std.text.show(c.position)} ${std.text.show(c.overflow_x)} ${size[0]} ${size[1]} ${size[2]} ${size[3]} ${std.text.show(t.visibility)} ${std.text.show(t.white_space)} ${std.text.show(t.transform)} ${std.text.show(t.align)}"
+    "${std.text.show(c.display)} ${std.text.show(c.display_original)} ${c.content_visibility_hidden} ${c.opacity} ${std.text.show(c.position)} ${std.text.show(c.overflow_x)} ${size[0]} ${size[1]} ${size[2]} ${size[3]} ${std.text.show(t.visibility)} ${std.text.show(t.white_space)} ${std.text.show(t.transform)} ${std.text.show(t.align)}"
 }
 priv fn dim_px(d: Dim) -> f32 { if d is .Len(l) { if l is .Px(p) { return p } }; -1.0 }
 
@@ -28,7 +29,7 @@ priv fn reader_page(more: str) -> dom.Document {
     d.append(d.root, body)
     let plain = d.create_element("p")
     d.append(body, plain)
-    for name in ["flex","sr","em","gone","inv","up","pre","r","fl","wide","screen","grid","lay","cv","all","v","paint","nest","zoom"] {
+    for name in ["flex","sr","em","gone","inv","up","pre","r","fl","wide","screen","grid","lay","cv","all","v","paint","nest","zoom","transparent"] {
         let e = d.create_element(if name == "r" { "td" } else { "div" })
         d.set_attr(e, base.atom.CLASS, name)
         let s = d.create_element("span")

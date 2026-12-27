@@ -1,0 +1,67 @@
+namespace extract
+
+priv fn sample_section(label: str, extra: str = "") -> str {
+    "<section><h2>$label</h2><table><tr><th>Code</th><th>Qty</th></tr><tr><td>007</td><td $extra>02</td></tr><tr><td>007</td><td></td></tr></table></section>"
+}
+
+test "records preserve row order, duplicate values, string spelling and empty cells" {
+    let d = page(sample_section("Left"))
+    let result = document_records(d, .None, Options {}, d.root)
+    assert !result.fallback && result.tables.len() == 1
+    let t = result.tables[0]
+    assert t.heading == "Left" && t.headers[1] == "Qty"
+    assert t.rows.len() == 2 && t.rows[0].node != t.rows[1].node
+    assert t.rows[0].values[0] == "007" && t.rows[0].values[1] == "02"
+    assert t.rows[1].values[0] == "007" && t.rows[1].values[1] == ""
+}
+
+test "records retain a complete sibling without relaxing whole document fallback" {
+    for hint in ["hidden", "aria-hidden='true'", "class='hidden'", "style='display:none'"] {
+        let left = sample_section("Left", hint)
+        let right = sample_section("Right")
+        let d = page("${left}${right}")
+        let p = document_records(d, .None, Options {}, d.root)
+        assert p.fallback && p.warnings.contains("partial_grid") && p.warnings.contains("held_table")
+        assert p.markdown.is_empty() && p.text.is_empty() && p.tables.len() == 2
+        assert p.tables[0].rows.is_empty() && p.tables[0].warnings.contains("partial_grid")
+        assert p.tables[1].warnings.is_empty() && p.tables[1].heading == "Right" && p.tables[1].rows.len() == 2
+    }
+}
+
+test "records reject conflicting headings and unbound qualifiers" {
+    for prefix in ["<p>Except small sizes</p>", "<span hidden>Except sizes</span>", sample_section("LEFT")] {
+        let left = sample_section("Left")
+        let d = page("${prefix}${left}")
+        let p = document_records(d, .None, Options {}, d.root)
+        assert p.fallback && !p.tables.is_empty()
+        for t in p.tables { assert t.rows.is_empty() && !t.warnings.is_empty() }
+    }
+}
+
+test "records require an unambiguous header and an exact rectangular body" {
+    for row in ["<td>A</td>", "<td>A</td><td>B</td><td>C</td>", "<td colspan='2'>A</td>",
+                "<td>A<span hidden>-B</span></td><td>C</td>", "<td headers='other'>A</td><td>B</td>"] {
+        let d = page("<table><caption>Limits</caption><tr><th>A</th><th>B</th></tr><tr>$row</tr></table>")
+        let p = document_records(d, .None, Options {}, d.root)
+        assert p.fallback && p.tables[0].rows.is_empty()
+    }
+}
+
+test "records reject transparent values in both style modes" {
+    let d = page(sample_section("Left", "class='transparent'"))
+    let styles = styled(mut d, ":root { --alpha: 0 } .transparent { opacity: var(--alpha) }")
+    let p = document_records(d, .Some(styles), Options {}, d.root)
+    assert p.fallback && p.tables[0].warnings.contains("invisible_content")
+    assert p.text.is_empty() && p.markdown.is_empty() && p.tables[0].rows.is_empty()
+}
+
+test "records never join identifiers across markup or collapse multiple links into one value" {
+    for field in ["<a>001</a><a>002</a>", "<a>001</a> <a>002</a>", "00<b>1</b>", "<b>00</b>1"] {
+        let d = page("<table><caption>Items</caption><tr><th>A</th><th>B</th></tr><tr><td>$field</td><td>OK</td></tr></table>")
+        let p = document_records(d, .None, Options {}, d.root)
+        assert p.fallback && p.tables[0].rows.is_empty()
+    }
+    let d = page("<table><caption>Items</caption><tr><th>A</th><th>B</th></tr><tr><td><a>001</a></td><td><b>Left</b> side</td></tr></table>")
+    let p = document_records(d, .None, Options {}, d.root)
+    assert !p.fallback && p.tables[0].rows[0].values[0] == "001" && p.tables[0].rows[0].values[1] == "Left side"
+}

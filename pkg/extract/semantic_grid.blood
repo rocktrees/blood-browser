@@ -1,0 +1,137 @@
+/// A physical cell appears once, even when it covers several coordinates.
+/// No value coercion, key generation, or application-specific interpretation.
+namespace extract
+
+@derive(std.Json)
+pub struct GridCell {
+    pub node: u32
+    pub row: u32
+    pub column: u32 = 0
+    pub rowspan: u32
+    pub colspan: u32
+    pub header: bool
+    pub scope: str
+    pub value: str
+    pub explicit_headers: Vec<u32> = []
+}
+
+@derive(std.Json)
+pub struct GridRow {
+    pub node: u32
+    pub group: u32
+    pub kind: str
+    pub row_headers: Vec<u32> = []
+}
+
+@derive(std.Json)
+pub struct GridColumn {
+    pub column_headers: Vec<u32> = []
+}
+
+@derive(std.Json)
+pub struct SemanticGrid {
+    pub table_node: u32
+    pub heading_node: u32 = 0
+    pub heading: str = ""
+    pub caption: str = ""
+    pub header_rows: u32 = 0
+    pub rows: Vec<GridRow> = []
+    pub columns: Vec<GridColumn> = []
+    pub cells: Vec<GridCell> = []
+    pub warnings: Vec<str> = []
+    pub context_warnings: Vec<str> = []
+}
+
+priv fn grid_span(d: dom.Document, n: base.NodeId, key: base.Atom, limit: u32) -> u32 {
+    if !d.has_attr(n, key) { return 1 }
+    let v: view str = attr_or(d, n, key).trim_view()
+    if v.len() == 0 || v.len() > 6 { return 0 }
+    let span: u32 = 0
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        if b < '0' || b > '9' { return 0 }
+        span = span * 10 + (b - '0').to_u32()
+        if span > limit { return 0 }
+    }
+    span
+}
+
+/// Use the common HTML layout routine. Markdown is allowed to trim oversized
+/// or colliding spans. A structural projection must reject every such trim.
+priv fn place_grid(mut t: SemanticGrid) -> str {
+    if t.rows.is_empty() || t.cells.is_empty() { return "empty_grid" }
+    let physical: Vec<Cell> = []
+    let area: u64 = 0
+    for c in t.cells {
+        if c.rowspan == 0 || c.colspan == 0 { return "invalid_span" }
+        let end = c.row + c.rowspan - 1
+        if end.to_u64() >= t.rows.len() || t.rows[end].group != t.rows[c.row].group { return "cross_group_span" }
+        area += c.rowspan.to_u64() * c.colspan.to_u64()
+        if area > 65_536 { return "grid_limit" }
+        physical.push(Cell { from: 0, to: 1, row: c.row, cols: c.colspan, rows: c.rowspan, head: c.header, align: 0 })
+    }
+    let layout = lay_out(physical, t.rows.len().to_u32())
+    if layout.width > 128 { return "grid_limit" }
+    if layout.width == 0 || area != layout.at.len() || area != layout.width * t.rows.len() { return "ragged_grid" }
+    for _ in 0..layout.width { t.columns.push(GridColumn {}) }
+    let leading = true
+    for row in 0..t.rows.len() {
+        let header = true
+        for col in 0..layout.width {
+            let slot = entry(layout, row.to_u32(), col)
+            if slot == NO_CELL { return "ragged_grid" }
+            let i = slot & CELL_BITS
+            if slot == i { t.cells[i].column = col.to_u32() }
+            let c: view GridCell = t.cells[i]
+            if col < c.column.to_u64() || col >= (c.column + c.colspan).to_u64()
+                || row < c.row.to_u64() || row >= (c.row + c.rowspan).to_u64() { return "span_mismatch" }
+            if !c.header || c.scope == "row" || c.scope == "rowgroup" { header = false }
+        }
+        if t.rows[row].kind == "head" && (!leading || !header) { return "ambiguous_header" }
+        if !header || t.rows[row].kind == "foot" { leading = false }
+        if leading && row >= 16 { return "grid_limit" }
+        if leading { t.header_rows += 1 }
+        let row_prefix = true
+        for col in 0..layout.width {
+            let slot = entry(layout, row.to_u32(), col)
+            let c: view GridCell = t.cells[slot & CELL_BITS]
+            if !c.header { row_prefix = false; continue }
+            if leading {
+                if row > 0 && slot & BY_ROW == 0 {
+                    let parent: view GridCell = t.cells[entry(layout, row.to_u32()-1, col) & CELL_BITS]
+                    if c.column < parent.column || c.column + c.colspan > parent.column + parent.colspan {
+                        return "cross_header_span"
+                    }
+                }
+                if slot & BY_ROW == 0 { t.columns[col].column_headers.push(c.node) }
+            } else {
+                if !row_prefix || c.scope == "col" || c.scope == "colgroup" { return "ambiguous_header" }
+                if t.columns[col].column_headers.contains(c.node) { return "cross_header_span" }
+                if c.scope == "rowgroup" && slot & (BY_COL | BY_ROW) == 0 {
+                    let end = row + c.rowspan.to_u64()
+                    if col != 0 || (row > 0 && t.rows[row-1].group == t.rows[row].group) ||
+                        (end < t.rows.len() && t.rows[end].group == t.rows[row].group) { return "ambiguous_rowgroup" }
+                }
+                if slot & BY_COL == 0 { t.rows[row].row_headers.push(c.node) }
+            }
+        }
+    }
+    if leading { note_field(mut t.context_warnings, "no_body") }
+    if t.columns[0].column_headers.is_empty() { note_field(mut t.context_warnings, "no_column_headers") }
+    ""
+}
+
+priv fn seal_grid(mut t: SemanticGrid, d: dom.Document, mut ids: GridIds) {
+    if t.warnings.is_empty() {
+        let reason = place_grid(mut t)
+        if !reason.is_empty() { t.warnings.push(move reason) }
+    }
+    if t.warnings.is_empty() { verify_grid_headers(mut t, d, mut ids) }
+    if !t.warnings.is_empty() {
+        t.header_rows = 0
+        t.cells = []
+        t.columns = []
+        t.rows = []
+        t.caption = ""
+    }
+}

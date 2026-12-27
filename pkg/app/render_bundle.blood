@@ -3,7 +3,10 @@ namespace app
 priv fn add_output(mut job: Job, name: str) fails { ApiError } {
     let kind: What = match name {
         "screenshot" => .Screenshot, "markdown" => .Markdown, "html" => .Html, "text" => .Text, "data" => .Evaluate
-        _ => fail bad("outputs: choose screenshot, markdown, html, text or data")
+        "tables" => .Tables
+        "grids" => .Grids
+        "omissions" => .Omissions
+        _ => fail bad("outputs: choose screenshot, markdown, html, text, data or clean document tables, grids or omissions")
     }
     if job.outputs.contains(kind) { fail bad("duplicate output") }
     job.outputs.push(kind)

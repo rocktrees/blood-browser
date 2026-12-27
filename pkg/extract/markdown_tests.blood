@@ -79,3 +79,80 @@ test "deep wrappers are not call frames" {
     assert markdown(d, .None, Options { main_only: true }) == "deep\n"
     assert text(d, .None, Options {}) == "deep"
 }
+
+test "clean document keeps multiple regions and exact class boundaries" {
+    let d = page("<header>decoy</header><article><header>Range</header>A</article><article>B</article><div class='sidebar-specifications'>Units</div><div class='panel SIDEBAR'>decoy</div><form>decoy</form><aside>decoy</aside>")
+    let md = markdown(d, .None, Options { clean_document: true })
+    assert md.contains("Range") && md.contains("A") && md.contains("B") && md.contains("Units")
+    assert !md.contains("decoy")
+    assert markdown(d, .None, Options { article_only: true }).is_empty()
+}
+
+test "clean document retries soft exclusions only within the same scope" {
+    let d = dom.Document.new()
+    let root = d.root
+    let _ = el(mut d, root, "p", "Outside")
+    let panel = el(mut d, root, "div", "Scope")
+    d.set_attr(panel, base.atom.CLASS, "widget")
+    let _ = el(mut d, panel, "nav", "Noise")
+    let _ = el(mut d, panel, "form", "Noise")
+    let o = Options { clean_document: true }
+    assert markdown(d, .None, o).trim() == "Outside"
+    assert markdown_at(d, .None, o, panel).trim() == "Scope"
+    assert markdown(page("<footer>Noise</footer><form>Noise</form>"), .None, o).is_empty()
+}
+
+test "clean document preserves span bindings and escapes leading hyphens" {
+    let d = page("<table><tr><th>Year</th><th>Type</th><th>Min</th></tr><tr><td rowspan='2'>2020</td><td class='widget'>A</td><td>-40 °C</td></tr><tr><td>B</td><td>--</td></tr></table>")
+    let md = markdown(d, .None, Options { clean_document: true })
+    assert md.contains("| 2020 | A | \\-40 °C |")
+    assert md.contains("| 2020 | B | \\-- |")
+    assert markdown(d, .None, Options {}).contains("| 2020 | A | -40 °C |")
+}
+
+test "clean document separates adjacent links resolved against the base" {
+    let d = page("<a href='x'>A</a><a href='y'>B</a>")
+    assert markdown(d, .None, Options { clean_document: true }) == "[A](https://example.org/a/x)\n[B](https://example.org/a/y)\n"
+}
+
+test "article only selects a single landmark and removes interactive decoys" {
+    let d = dom.Document.new()
+    let root = d.root
+    let _ = el(mut d, root, "p", "Outside")
+    let form = el(mut d, root, "form", "")
+    let _ = el(mut d, form, "article", "Form teaser")
+    let o = Options { article_only: true }
+    assert markdown(d, .None, o) == ""
+    let main = el(mut d, root, "main", "")
+    let _ = el(mut d, main, "h1", "2020 Example")
+    let a = el(mut d, main, "article", "Scope")
+    for name in ["nav", "footer", "aside", "form", "button", "search"] {
+        let _ = el(mut d, a, name, "2018 decoy")
+    }
+    let search = el(mut d, main, "div", "2017 decoy")
+    d.set_attr(search, base.atom.ROLE, "search")
+    let _ = el(mut d, main, "p", "Units")
+    let result = markdown(d, .None, o)
+    assert result.contains("2020 Example") && result.contains("Scope") && result.contains("Units")
+    assert !result.contains("decoy") && !result.contains("Outside")
+    assert markdown(d, .None, Options {}).contains("Outside")
+    let _ = el(mut d, main, "article", "Next article")
+    assert markdown(d, .None, o) == ""
+    assert markdown_at(d, .None, o, a).trim() == "Scope"
+}
+
+test "article only accepts standalone roles and rejects competing mains" {
+    let d = dom.Document.new()
+    let root = d.root
+    let a = el(mut d, root, "div", "Article content")
+    d.set_attr(a, base.atom.ROLE, "article")
+    let o = Options { article_only: true }
+    assert markdown(d, .None, o).trim() == "Article content"
+    let _ = el(mut d, root, "article", "More")
+    assert markdown(d, .None, o) == ""
+    let m = el(mut d, root, "div", "Content")
+    d.set_attr(m, base.atom.ROLE, "main")
+    assert markdown(d, .None, o).trim() == "Content"
+    let _ = el(mut d, root, "main", "Ambiguous")
+    assert markdown(d, .None, o) == ""
+}

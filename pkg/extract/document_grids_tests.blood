@@ -1,0 +1,79 @@
+namespace extract
+
+test "grids verify explicit header IDs against both axes and retain author order" {
+    let d = page("<table><thead><tr><th>Region<th id=c>Time</thead><tbody><tr><th scope=rowgroup rowspan=2 id=r>West<td headers='r c'>09<tr><td headers='c r'>12</table>")
+    let report = document_grids(d, .None, d.root)
+    let t = report.grids[0]
+    assert t.warnings.is_empty() && t.cells.len() == 5
+    assert t.cells[3].explicit_headers[0] == t.cells[2].node && t.cells[3].explicit_headers[1] == t.cells[1].node
+    assert t.cells[4].explicit_headers[1] == t.cells[2].node && t.cells[4].explicit_headers[0] == t.cells[1].node
+}
+
+test "grids hold contradictory references and overlapping header paths" {
+    for ids in ["", "r", "r r", "r a", "r b b", "r other", "r missing", "r dup"] {
+        let d = page("<div id=other></div><div hidden id=dup></div><table><tr><th id=a>A<th id=b>B<th id=dup>C<tr><th id=r>R<td headers='$ids'>01<td>2</table>")
+        assert document_grids(d, .None, d.root).grids[0].cells.is_empty()
+    }
+    for body in ["<tr><th>A<th>B<tr><th colspan=2>AB<tr><td>1<td>2",
+                 "<tr><th scope=rowgroup>West<td>1<tr><th>East<td>2",
+                 "<tr><th id=a>A<th id=b>B<tr><td headers='a b' colspan=2>1"] {
+        let d = page("<table>$body</table>")
+        assert document_grids(d, .None, d.root).grids[0].cells.is_empty()
+    }
+}
+
+test "grids keep physical cells, header paths, body groups and footers" {
+    let d = page("<h2>Weather</h2><table><caption>Daily</caption><thead><tr><th rowspan=2>Place<th scope=colgroup colspan=2>Range<tr><th>Low<th>High</thead><tbody><tr><th scope=row rowspan=2>East<td>01<td>17<tr><td colspan=2>Closed</tbody><tfoot><tr><td colspan=3>End</table>")
+    let result = document_grids(d, .None, d.root)
+    assert result.grids.len() == 1
+    let t = result.grids[0]
+    assert t.warnings.is_empty() && t.context_warnings.is_empty()
+    assert t.heading == "Weather" && t.caption == "Daily"
+    assert t.header_rows == 2 && t.rows.len() == 5 && t.columns.len() == 3 && t.cells.len() == 9
+    assert t.columns[0].column_headers.len() == 1
+    assert t.columns[2].column_headers[0] == t.cells[1].node && t.columns[2].column_headers[1] == t.cells[3].node
+    assert t.rows[3].row_headers[0] == t.cells[4].node && t.cells[5].value == "01"
+    assert t.cells[7].column == 1 && t.cells[7].colspan == 2 && t.cells[7].value == "Closed"
+    assert t.rows[4].kind == "foot" && t.rows[4].group != t.rows[3].group
+}
+
+test "grids preserve explicit breaks while strict records still reject multiline fields" {
+    let d = page("<table><caption>Train</caption><tr><th>Stop<th>Time<tr><td>North <br><br> Lake<td>10:30</table>")
+    let t = document_grids(d, .None, d.root)
+    assert t.grids[0].cells[2].value == "North\n\nLake"
+    assert document_records(d, .None, Options {}, d.root).fallback
+}
+
+test "grids separate geometry from context and keep pair decisions unchanged" {
+    let d = page("<h3 id='a'>Summary</h3><p>Local time</p><table aria-labelledby='a'><tr><td>A<td></table><table><tr><td>1<td hidden>2</table>")
+    let report = grid_bundle(d, .None, Options {}, d.root)
+    assert report.fallback && report.warnings.contains("partial_grid")
+    assert report.markdown.is_empty() && report.text.is_empty()
+    assert report.grid_warnings.contains("unbound_text") && report.grid_warnings.contains("held_grid")
+    assert report.grids[0].heading == "Summary" && report.grids[0].context_warnings.contains("no_column_headers")
+    assert report.grids[0].cells[1].value.is_empty()
+    assert report.grids[1].cells.is_empty() && report.grids[1].warnings.contains("omitted_content")
+}
+
+test "grids reject truncated, overlapping and cross group spans" {
+    for body in ["<tr><td colspan=0>1", "<tr><td rowspan=2>1", "<tr><td colspan=2x>1",
+                 "<tr><td>A<td rowspan=2>B<td>C<tr><td colspan=2>D<td>E",
+                 "<thead><tr><th rowspan=2>A<th>B<tbody><tr><td>C", "<tr><td colspan=129>B",
+                 "<tr><td>A<td>B<tr><td>C", "<tr><td headers='missing'>X", "<tr><td><table><tr><td>X</table>"] {
+        let d = page("<table>$body</table>")
+        let report = document_grids(d, .None, d.root)
+        assert report.grid_warnings.contains("held_grid")
+        assert report.grids[0].cells.is_empty() && report.grids[0].columns.is_empty() && report.grids[0].rows.is_empty()
+    }
+}
+
+test "grids never guess a label across intervening content or duplicate ids" {
+    for prefix in ["<h2 id=a hidden>Secret</h2>", "<h2 id=a>A</h2><h3 hidden id=a>B</h3>",
+                   "<h2 id=a>A</h2><h3>Next subject</h3>", "<div><h2 id=a>A</h2></div>"] {
+        let d = page("$prefix<table aria-labelledby=a><tr><td>1</table>")
+        let t = document_grids(d, .None, d.root)
+        assert t.grids[0].heading.is_empty() && t.grids[0].context_warnings.contains("unresolved_label")
+    }
+    let d = page("<h2>Scope</h2><p>Exception</p><table><tr><td>1</table>")
+    assert document_grids(d, .None, d.root).grids[0].context_warnings.contains("missing_label")
+}

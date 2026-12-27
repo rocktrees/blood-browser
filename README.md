@@ -1,5 +1,11 @@
 # [![Blood Browser by Context.dev](docs/assets/banner.png)](https://link.context.dev/blood)
 
+> **Fork: structured extraction v1 candidate.** This repository tracks experiments on top
+> of [Context.dev's Blood Browser](https://github.com/context-dot-dev/blood-browser).
+> See the [v1 scope and extraction roadmap](docs/EXTRACTION-ROADMAP.md) for review branches,
+> an offline example and contribution guidelines. Upstream downloads below
+> do not include the fork's experimental formats.
+
 <p align="center">
   <b>A whole browser in one 26 MB file.</b><br>
   Built for scraping and automation. Written from scratch in <a href="https://blood-lang.org">Blood</a>. No Chromium inside.
@@ -91,6 +97,7 @@ npx -y @context-dot-dev/blood-browser html example.com
 | --- | --- |
 | Get the HTML | `blood-browser html example.com` |
 | Get clean Markdown | `blood-browser markdown example.com` |
+| Choose an experimental extraction mode in this fork | [Articles, whole documents, paired output and table records](#choosing-an-extraction-mode-in-this-fork) |
 | List the links | `blood-browser links example.com` |
 | Pull out just the data you want | `blood-browser extract example.com --spec '{"about":"p"}'` |
 | Run JavaScript on the page | `blood-browser eval example.com --script 'document.title'` |
@@ -99,6 +106,27 @@ npx -y @context-dot-dev/blood-browser html example.com
 | Start a server for your scripts | `blood-browser serve` |
 
 `blood-browser --help` lists everything.
+
+### Choosing an extraction mode in this fork
+
+Build this branch with `./install.sh build --prefix "$PWD/out"` and run
+`out/bin/blood-browser` with one of the commands below. The upstream
+release installer does not include these experimental options.
+
+| When to use it | Command | What to check |
+| --- | --- | --- |
+| You need [one article](docs/ARTICLE-ONLY.md) and its adjacent tables. | `markdown --article-only example.com` | Empty output means the page may lack a unique article. Try a narrower `--selector` or another extractor. |
+| The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
+| You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
+| You need to [locate omitted content](docs/OMISSIONS.md). | `render --outputs markdown,text,omissions --clean-document example.com` | A container locates a warning. Keep honoring the page's fallback decision. |
+| You need [ordered rows from independent sections](docs/SECTION-RECORDS.md). | `render --outputs markdown,text,tables --clean-document example.com` | Inspect each table's warnings. A complete sibling can still have rows when the document requires fallback. |
+| You need [physical cells, spans and header paths](docs/GRIDS.md). | `render --outputs grids --clean-document example.com` | Apply your own schema outside the browser. Add `markdown,text` to read the surrounding context in the same snapshot. |
+
+In the [short-page comparison](docs/PAIRED-RENDER.md#selected-public-page-comparison),
+14 of 39 pages passed the paired-output checks. Preserving all reference
+matches required fallback on the other 25. Running both converters on those
+pages increased total conversion time by 28%. The browser reports warnings;
+the caller decides when to invoke another extractor.
 
 ## Use it with your tools
 
