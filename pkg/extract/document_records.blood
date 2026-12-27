@@ -28,16 +28,14 @@ pub struct RecordDocument {
 }
 
 priv fn flag_record(mut t: RecordTable, reason: str) {
-    if !t.warnings.contains(reason) { t.warnings.push(reason.clone()) }
+    note_field(mut t.warnings, reason)
 }
 
 priv struct RecordScope {
     table: RecordTable
     tables: u32 = 0
     row: u32 = 0
-    field: base.NodeId = base.NO_NODE
-    has_link: bool = false
-    value: Plain = Plain { bytes: std.bytes.Bytes.new() }
+    scalar: ScalarReader = ScalarReader {}
     names: Vec<str> = []
     heading_seen: bool = false
     caption_seen: bool = false
@@ -45,68 +43,14 @@ priv struct RecordScope {
     head_seen: bool = false
     inside: bool = false
     in_row: bool = false
-    bytes: u64 = 0
 }
 
-priv fn record_hidden(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId) -> bool {
-    if std.text.ascii_lower_str(base.own(attr_or(d, n, base.atom.ARIA_HIDDEN))) == "true" { return true }
-    if st is .Some(styles) && n.ix.to_u64() < styles.of_node.len() {
-        let ix = styles.of_node[n.ix]
-        if ix != css.NO_STYLE {
-            let style: view css.ComputedStyle = styles.pool[ix]
-            if style.opacity <= 0.0 || !(styles.texts[style.text].visibility is .Visible) { return true }
-        }
-    }
-    false
-}
-
-/// Only flat text and inline styling are representable in a scalar. In
-/// particular, do not join fragments on opposite sides of an omitted node.
 priv fn record_event(mut s: RecordScope, d: dom.Document, st: Option<view css.Styles>, e: Event) {
     let n = e.n
     let x: view dom.Node = d.nodes[n.ix]
-    if x.kind is .Text | .CData {
-        if s.field.is_some() {
-            // Never manufacture an identifier by joining separate DOM runs.
-            if s.value.bytes.len() > 0 && !s.value.gap && x.text.len() > 0 && !is_ws(x.text.byte(0)) {
-                flag_record(mut s.table, "joined_field")
-            }
-            s.bytes += x.text.len()
-            if s.bytes <= 1_000_000 { plain_run(mut s.value, x.text, .Normal) }
-            else { flag_record(mut s.table, "record_limit") }
-        } else if !x.text.trim_view().is_empty() { flag_record(mut s.table, "unbound_text") }
-        return
-    }
-    if !e.leave && x.kind is .Element {
-        if e.mute || record_hidden(d, st, n) { flag_record(mut s.table, "invisible_content") }
-        if s.field.is_some() && flow_of(st, n) is .Block | .Gap { flag_record(mut s.table, "complex_field") }
-        if (s.field.is_some() || e.tag is .Cell | .Heading | .Caption) && st is .Some(styles)
-                && n.ix.to_u64() < styles.of_node.len() {
-            let ix = styles.of_node[n.ix]
-            if ix != css.NO_STYLE {
-                let text: view css.TextStyle = styles.texts[styles.pool[ix].text]
-                if text.size <= 0.0 { flag_record(mut s.table, "invisible_content") }
-                if !(text.transform is .None) || !(text.white_space is .Normal | .NoWrap) {
-                    flag_record(mut s.table, "complex_field")
-                }
-            }
-        }
-    }
-    if s.field.is_some() {
-        if n != s.field {
-            if !e.leave && e.tag is .A {
-                if s.has_link { flag_record(mut s.table, "complex_field") }
-                s.has_link = true
-            }
-            if !(e.tag is .Inline | .Em | .Strong | .A | .Code | .Abbr) {
-                flag_record(mut s.table, "complex_field")
-            }
-            return
-        }
-        let value = s.value.bytes.into_str_lossy()
-        s.value = Plain { bytes: std.bytes.Bytes.new() }
-        s.field = base.NO_NODE
-        s.has_link = false
+    if scalar_event(mut s.scalar, mut s.table.warnings, d, st, e) { return }
+    if s.scalar.field.is_some() {
+        let value = finish_scalar(mut s.scalar)
         if e.tag is .Heading { s.table.heading = move value }
         else if e.tag is .Caption { s.table.caption = move value }
         else if s.row == 1 {
@@ -141,7 +85,7 @@ priv fn record_event(mut s: RecordScope, d: dom.Document, st: Option<view css.St
         .Heading => {
             if s.heading_seen || s.tables > 0 { flag_record(mut s.table, "ambiguous_heading") }
             s.heading_seen = true
-            s.field = n
+            s.scalar.field = n
         }
         .Table => {
             s.tables += 1
@@ -164,7 +108,7 @@ priv fn record_event(mut s: RecordScope, d: dom.Document, st: Option<view css.St
         .Caption => {
             if !s.inside || s.caption_seen || s.row > 0 { flag_record(mut s.table, "ambiguous_caption") }
             s.caption_seen = true
-            s.field = n
+            s.scalar.field = n
         }
         .Tr => {
             if !s.inside || s.in_row { flag_record(mut s.table, "ragged_grid") }
@@ -183,7 +127,7 @@ priv fn record_event(mut s: RecordScope, d: dom.Document, st: Option<view css.St
             for key in [base.atom.COLSPAN, base.atom.ROWSPAN] {
                 if d.has_attr(n, key) && attr_or(d, n, key) != "1" { flag_record(mut s.table, "spanned_grid") }
             }
-            s.field = n
+            s.scalar.field = n
         }
         .Img | .Media | .Svg | .Math => flag_record(mut s.table, "complex_field")
         _ => {}
@@ -248,7 +192,7 @@ pub fn document_records(d: dom.Document, st: Option<view css.Styles>, o: Options
         r.mark = false
         r.omissions = Omissions {}
         if d.is_element(e.n, base.atom.SECTION) && !e.leave {
-            if section.is_some() || s.inside || s.field.is_some() {
+            if section.is_some() || s.inside || s.scalar.field.is_some() {
                 flag_record(mut s.table, "nested_section")
             } else {
                 if s.tables > 0 || !s.table.warnings.is_empty() || s.heading_seen {
@@ -260,7 +204,7 @@ pub fn document_records(d: dom.Document, st: Option<view css.Styles>, o: Options
             }
         }
         record_event(mut s, d, st, e)
-        r.field_open = s.field.is_some()
+        r.field_open = s.scalar.field.is_some()
         if e.leave && e.n == section {
             if s.tables > 0 && labels.len() >= 128 { result.warnings.push("record_limit"); break }
             finish_scope(mut result, mut labels, mut s)

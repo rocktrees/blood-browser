@@ -1,0 +1,74 @@
+/// Common visible-field reader. Consumers decide which elements are fields,
+/// how to represent them, and what to do when a field cannot be represented.
+namespace extract
+
+priv struct ScalarReader {
+    field: base.NodeId = base.NO_NODE
+    has_link: bool = false
+    value: Plain = Plain { bytes: std.bytes.Bytes.new() }
+    bytes: u64 = 0
+}
+
+priv fn note_field(mut warnings: Vec<str>, reason: str) {
+    if !warnings.contains(reason) { warnings.push(reason.clone()) }
+}
+
+priv fn record_hidden(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId) -> bool {
+    if std.text.ascii_lower_str(base.own(attr_or(d, n, base.atom.ARIA_HIDDEN))) == "true" { return true }
+    if st is .Some(styles) && n.ix.to_u64() < styles.of_node.len() {
+        let ix = styles.of_node[n.ix]
+        if ix != css.NO_STYLE {
+            let style: view css.ComputedStyle = styles.pool[ix]
+            if style.opacity <= 0.0 || !(styles.texts[style.text].visibility is .Visible) { return true }
+        }
+    }
+    false
+}
+
+/// Returns true for text and nested markup consumed inside a field.
+/// The opening and closing events belong to the caller.
+priv fn scalar_event(mut s: ScalarReader, mut warnings: Vec<str>, d: dom.Document, st: Option<view css.Styles>, e: Event) -> bool {
+    let n = e.n
+    let x: view dom.Node = d.nodes[n.ix]
+    if x.kind is .Text | .CData {
+        if s.field.is_some() {
+            if s.value.bytes.len() > 0 && !s.value.gap && x.text.len() > 0 && !is_ws(x.text.byte(0)) {
+                note_field(mut warnings, "joined_field")
+            }
+            s.bytes += x.text.len()
+            if s.bytes <= 1_000_000 { plain_run(mut s.value, x.text, .Normal) }
+            else { note_field(mut warnings, "record_limit") }
+        } else if !x.text.trim_view().is_empty() { note_field(mut warnings, "unbound_text") }
+        return true
+    }
+    if !e.leave && x.kind is .Element {
+        if e.mute || record_hidden(d, st, n) { note_field(mut warnings, "invisible_content") }
+        if s.field.is_some() && flow_of(st, n) is .Block | .Gap { note_field(mut warnings, "complex_field") }
+        if (s.field.is_some() || e.tag is .Cell | .Heading | .Caption) && st is .Some(styles)
+                && n.ix.to_u64() < styles.of_node.len() {
+            let ix = styles.of_node[n.ix]
+            if ix != css.NO_STYLE {
+                let text: view css.TextStyle = styles.texts[styles.pool[ix].text]
+                if text.size <= 0.0 { note_field(mut warnings, "invisible_content") }
+                if !(text.transform is .None) || !(text.white_space is .Normal | .NoWrap) {
+                    note_field(mut warnings, "complex_field")
+                }
+            }
+        }
+    }
+    if s.field.is_none() || n == s.field { return false }
+    if !e.leave && e.tag is .A {
+        if s.has_link { note_field(mut warnings, "complex_field") }
+        s.has_link = true
+    }
+    if !(e.tag is .Inline | .Em | .Strong | .A | .Code | .Abbr) { note_field(mut warnings, "complex_field") }
+    true
+}
+
+priv fn finish_scalar(mut s: ScalarReader) -> str {
+    let value = s.value.bytes.into_str_lossy()
+    s.value = Plain { bytes: std.bytes.Bytes.new() }
+    s.field = base.NO_NODE
+    s.has_link = false
+    value
+}
