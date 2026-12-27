@@ -1,7 +1,7 @@
 name: Paired render Linux ARM64
 on:
   push:
-    branches: [build/linux-arm64-paired, experiment/section-records, experiment/semantic-grids, feat/omission-locations]
+    branches: [build/linux-arm64-paired, experiment/section-records, experiment/semantic-grids, feat/omission-locations, release/extraction-v1]
   workflow_dispatch:
 
 permissions:

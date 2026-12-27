@@ -30,7 +30,8 @@ priv struct OmissionLog {
 priv fn locate_omission(mut r: Reader, d: dom.Document, n: base.NodeId, warning: str, partial: bool) {
     if !r.locations.enabled { return }
     if r.locations.items.len() >= 128 { r.locations.truncated = true; return }
-    let scope = if r.stack.is_empty() { n } else { r.stack[0].n }
+    let root = if r.stack.is_empty() { n } else { r.stack[0].n }
+    let scope = root
     let kind = "root"
     let i = r.stack.len()
     while i > 0 {
@@ -39,7 +40,15 @@ priv fn locate_omission(mut r: Reader, d: dom.Document, n: base.NodeId, warning:
         if d.is_element(candidate, base.atom.SECTION) { kind = "section" }
         else if d.is_element(candidate, base.atom.ARTICLE) { kind = "article" }
         else if d.is_element(candidate, base.atom.MAIN) { kind = "main" }
-        else { continue }
+        else {
+            // Preserve semantic ancestors even through nested layout wrappers.
+            // A physical container is only a more precise location than root.
+            if scope == root && candidate != root {
+                if d.is_element(candidate, base.atom.DIV) { scope = candidate; kind = "div" }
+                else if d.is_element(candidate, base.atom.TABLE) { scope = candidate; kind = "table" }
+            }
+            continue
+        }
         scope = candidate
         break
     }

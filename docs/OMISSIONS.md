@@ -45,9 +45,12 @@ Example response (node numbers may differ):
 - Each entry marks one warning site in traversal order. `node` identifies
   the skipped subtree root or a visibility-suppressed table element.
   `scope_node` identifies the nearest enclosing `section`, `article` or
-  `main` entered by the same reader. `scope_kind` gives the tag name, or
-  `root` for the selected root when no such ancestor exists. The search
-  stops at the selection boundary and never infers a heading from a sibling.
+  `main` entered by the same reader. If none exists, it identifies the
+  nearest enclosing `div` or `table` strictly inside the selection. These
+  are physical containers only. `scope_kind` gives the tag name, or `root`
+  for the selected root when neither rule applies. The search stops at the
+  selection boundary and never infers a heading from a sibling. Consumers
+  of the earlier preview can treat `div` and `table` as `root` for policy.
 - These integers are local to one snapshot. Compare them within this
   response only. No DOM IDs, links, labels or omitted text are included
   in location entries. The visible text views still contain page content.

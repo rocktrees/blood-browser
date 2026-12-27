@@ -1,5 +1,26 @@
 namespace extract
 
+test "omissions refine only root locations and distinguish nested and sibling containers" {
+    let panel = "<span hidden role=tabpanel>Private</span>"
+    let d = page("<p>Read</p><div>$panel<div>$panel</div>$panel</div><div>$panel</div>$panel")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions.len() == 5 && p.fallback && p.warnings.len() == 1
+    for i in 0..4 { assert p.omissions[i].scope_kind == "div" }
+    assert p.omissions[0].scope_node == p.omissions[2].scope_node
+    assert p.omissions[0].scope_node != p.omissions[1].scope_node
+    assert p.omissions[0].scope_node != p.omissions[3].scope_node
+    assert p.omissions[4].scope_kind == "root" && p.omissions[4].scope_node == d.root.ix
+}
+
+test "omissions prefer semantic scope over wrappers and never release a damaged table" {
+    let table = "<table><tr><td hidden>Private<td>01</table>"
+    let d = page("<div>$table</div><main><div>$table</div><article><div>$table</div></article></main>")
+    let p = document_omissions(d, .None, Options {}, d.root)
+    assert p.omissions.len() == 3 && p.omissions[0].scope_kind == "table"
+    assert p.omissions[1].scope_kind == "main" && p.omissions[2].scope_kind == "article"
+    assert p.text.is_empty() && p.markdown.is_empty() && p.warnings.contains("partial_grid")
+}
+
 test "omissions belong to the nearest entered scope even across repeated siblings" {
     let panel = "<div hidden id='private'><dl><dt>Private</dt><dd>42</dd></dl></div>"
     let d = page("<main>Here<article><section>A$panel$panel</section><section>B$panel</section>$panel</article>$panel</main>")

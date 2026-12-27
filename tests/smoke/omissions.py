@@ -59,7 +59,17 @@ def main(program, baseline):
     report = compare("<p>Keep</p>" + panel * 128 + "<table><tr><td hidden>PRIVATE</table>")
     assert report["omissions_truncated"] and "partial_grid" in report["warnings"]
     assert report["fallback"] and not report["text"] and not report["markdown"]
-    print("22 paired comparisons passed: output order, scope, disclosure, visibility, thresholds and limits")
+    for scope in ("section", "article", "main"):
+        site, = compare(f"<{scope}><div>Shown{panel}</div></{scope}>")["omissions"]
+        assert site["scope_kind"] == scope
+    a, b, c = compare(f"<div>A{panel}<div>B{panel}</div>{panel}</div>")["omissions"]
+    assert a["scope_kind"] == b["scope_kind"] == "div"
+    assert a["scope_node"] == c["scope_node"] != b["scope_node"]
+    table, = compare("<div><table><tr><td hidden>PRIVATE<td>02</table></div>")["omissions"]
+    assert table["scope_kind"] == "table" and "partial_grid" in table["warnings"]
+    root, = compare(f"<article><div id=chosen>Shown{panel}</div></article>", "--selector", "#chosen")["omissions"]
+    assert root["scope_kind"] == "root"
+    print("28 paired comparisons passed: output order, scope, containment, disclosure, visibility, thresholds and limits")
 
 
 if __name__ == "__main__":
