@@ -119,7 +119,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ${{ github.repository == 'context-dot-dev/blood-browser' && (github.event_name == 'merge_group' || needs.jog-access.outputs.eligible == 'true') && 'jog-max-8vcpu' || 'ubuntu-24.04' }}
     name: ${{ matrix.kind == 'check' && 'Workspace check' || 'Unit tests' }}
-    timeout-minutes: 20
+    # The complete unit suite exceeded 20 minutes on the fork's hosted runner.
+    timeout-minutes: ${{ github.repository == 'rocktrees/blood-browser' && matrix.kind == 'unit' && 60 || 20 }}
     strategy:
       fail-fast: false
       matrix:
