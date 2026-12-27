@@ -38,6 +38,7 @@ priv struct Reader {
     field_open: bool = false
     strict_classes: bool = false
     omissions: Omissions = Omissions {}
+    locations: OmissionLog = OmissionLog {}
     /// A sign was left out here.
     mark: bool = false
 }
@@ -73,7 +74,7 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
             }
             if r.paired && document_noise(d, n, e.tag, r.strict_classes) {
                 if !landmark_noise(d, n) && !(e.tag is .Input | .Button | .Dialog) {
-                    note_omission(mut r.omissions, d, tags, n, false)
+                    note_omission(mut r, d, tags, n, false)
                 }
                 r.mark = true
                 continue
@@ -82,11 +83,14 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
             if r.article_only && interactive(d, n) { continue }
             if e.tag is .Dialog && st.is_none() && !d.has_attr(n, base.atom.OPEN) { continue }
             let v = shows(d, st, n, e.tag, known)
-            if r.paired && v is .Invisible && e.tag is .Cell | .RowGroup | .Tr { r.omissions.partial_grid = true }
             if r.paired && (v is .No | .Mark || concealed(d, n)) {
-                note_omission(mut r.omissions, d, tags, n, true)
+                note_omission(mut r, d, tags, n, true)
                 r.mark = true
                 continue
+            }
+            if r.paired && v is .Invisible && e.tag is .Cell | .RowGroup | .Tr {
+                r.omissions.partial_grid = true
+                locate_omission(mut r, d, n, "partial_grid", false)
             }
             if v is .Mark && !d.text_content(n).trim().is_empty() { r.mark = true }
             if v is .No | .Mark { continue }

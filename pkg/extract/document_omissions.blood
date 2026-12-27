@@ -1,0 +1,58 @@
+/// Locations for existing pair warnings. No text, attributes or inferred labels.
+namespace extract
+
+@derive(std.Json)
+pub struct OmissionLocation {
+    pub node: u32
+    pub scope_node: u32
+    pub scope_kind: str
+    pub warnings: Vec<str>
+}
+
+@derive(std.Json)
+pub struct OmissionReport {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub omissions: Vec<OmissionLocation>
+    pub omissions_truncated: bool
+}
+
+priv struct OmissionLog {
+    enabled: bool = false
+    items: Vec<OmissionLocation> = []
+    truncated: bool = false
+}
+
+/// The reader stack contains the composed ancestors inside the selected root.
+/// Never walk beyond that boundary or attach a skipped section to itself.
+priv fn locate_omission(mut r: Reader, d: dom.Document, n: base.NodeId, warning: str, partial: bool) {
+    if !r.locations.enabled { return }
+    if r.locations.items.len() >= 128 { r.locations.truncated = true; return }
+    let scope = if r.stack.is_empty() { n } else { r.stack[0].n }
+    let kind = "root"
+    let i = r.stack.len()
+    while i > 0 {
+        i -= 1
+        let candidate = r.stack[i].n
+        if d.is_element(candidate, base.atom.SECTION) { kind = "section" }
+        else if d.is_element(candidate, base.atom.ARTICLE) { kind = "article" }
+        else if d.is_element(candidate, base.atom.MAIN) { kind = "main" }
+        else { continue }
+        scope = candidate
+        break
+    }
+    let warnings: Vec<str> = [warning.clone()]
+    if partial { warnings.push("partial_grid") }
+    r.locations.items.push(OmissionLocation { node: n.ix, scope_node: scope.ix,
+        scope_kind: move kind, warnings: move warnings })
+}
+
+pub fn document_omissions(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> OmissionReport {
+    let r = Reader { at: root, paired: true, locations: OmissionLog { enabled: true } }
+    let pair = read_pair(mut r, d, st, o)
+    OmissionReport { markdown: move pair.markdown, text: move pair.text,
+        fallback: pair.fallback, warnings: move pair.warnings,
+        omissions: move r.locations.items, omissions_truncated: r.locations.truncated }
+}
