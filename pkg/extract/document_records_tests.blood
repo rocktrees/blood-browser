@@ -54,3 +54,14 @@ test "records reject transparent values in both style modes" {
     assert p.fallback && p.tables[0].warnings.contains("invisible_content")
     assert p.text.is_empty() && p.markdown.is_empty() && p.tables[0].rows.is_empty()
 }
+
+test "records never join identifiers across markup or collapse multiple links into one value" {
+    for field in ["<a>001</a><a>002</a>", "<a>001</a> <a>002</a>", "00<b>1</b>", "<b>00</b>1"] {
+        let d = page("<table><caption>Items</caption><tr><th>A</th><th>B</th></tr><tr><td>$field</td><td>OK</td></tr></table>")
+        let p = document_records(d, .None, Options {}, d.root)
+        assert p.fallback && p.tables[0].rows.is_empty()
+    }
+    let d = page("<table><caption>Items</caption><tr><th>A</th><th>B</th></tr><tr><td><a>001</a></td><td><b>Left</b> side</td></tr></table>")
+    let p = document_records(d, .None, Options {}, d.root)
+    assert !p.fallback && p.tables[0].rows[0].values[0] == "001" && p.tables[0].rows[0].values[1] == "Left side"
+}

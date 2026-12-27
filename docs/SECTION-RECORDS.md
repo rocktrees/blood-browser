@@ -50,6 +50,7 @@ their boundary. Use one only when its scope is independently known.
 | Condition | Behavior |
 | --- | --- |
 | Hidden or removed cells, rows or content; non-visible or complex fields | Withhold the affected section. Never guess the missing value. |
+| Adjacent text nodes with no separating whitespace, multiple links in one field or zero-size field text | Withhold the section. Joining two codes can create a different identifier. This may also reject valid identifiers with inline formatting. |
 | Missing labels, late or repeated headings, duplicate headers, spans, explicit header references, extra header rows, footers, multiple tables, nested sections, irregular widths | Withhold the section. Use the regular `tables` command for inspection of spanned layouts. |
 | Matching section labels after whitespace collapse and lowercasing | Withhold every matching section. Other labels must still be checked for semantic conflicts. |
 | Unassigned text or omissions outside explicit sections | `unbound_context` withholds all records. A shared qualifier could affect any table. |

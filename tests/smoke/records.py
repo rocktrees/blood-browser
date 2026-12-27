@@ -56,6 +56,11 @@ def main():
                   "<span style='text-transform:uppercase'>old</span>", "<img alt='2'>"]:
         out = records(a.replace("000", f"0{extra}1", 1))
         assert out["tables"][0]["warnings"]
+    for field in ["<a href='/a'>001</a><a href='/b'>002</a>", "<span style='font-size:0'>003</span>",
+                  "<span>00</span><span>4</span>"]:
+        out = records(a.replace("000", field, 1) + b)
+        assert out["tables"][0]["warnings"] and len(out["tables"][1]["rows"]) == 2
+    assert not records(a.replace("000", "<a href='/a'>00&amp;1</a>", 1))["fallback"]
     for altered in [a.replace("Notes", "code"), a.replace("<td>", "<td rowspan='2'>", 1),
                     a.replace("<td></td>", "", 1), a.replace("<th>Notes", "<td>Notes"),
                     a.replace("<table>", "<table role='PRESENTATION'>"), a.replace("North", ""),
