@@ -1,5 +1,11 @@
 # [![Blood Browser by Context.dev](docs/assets/banner.png)](https://link.context.dev/blood)
 
+> **Fork: structured extraction.** This repository tracks experiments on top
+> of [Context.dev's Blood Browser](https://github.com/context-dot-dev/blood-browser).
+> See the [extraction roadmap](docs/EXTRACTION-ROADMAP.md) for review branches,
+> an offline example and contribution guidelines. Upstream downloads below
+> do not include the fork's experimental formats.
+
 <p align="center">
   <b>A whole browser in one 26 MB file.</b><br>
   Built for scraping and automation. Written from scratch in <a href="https://blood-lang.org">Blood</a>. No Chromium inside.
