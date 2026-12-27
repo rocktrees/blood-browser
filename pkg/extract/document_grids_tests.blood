@@ -1,5 +1,27 @@
 namespace extract
 
+test "grids verify explicit header IDs against both axes and retain author order" {
+    let d = page("<table><thead><tr><th>Region<th id=c>Time</thead><tbody><tr><th scope=rowgroup rowspan=2 id=r>West<td headers='r c'>09<tr><td headers='c r'>12</table>")
+    let report = document_grids(d, .None, d.root)
+    let t = report.grids[0]
+    assert t.warnings.is_empty() && t.cells.len() == 5
+    assert t.cells[3].explicit_headers[0] == t.cells[2].node && t.cells[3].explicit_headers[1] == t.cells[1].node
+    assert t.cells[4].explicit_headers[1] == t.cells[2].node && t.cells[4].explicit_headers[0] == t.cells[1].node
+}
+
+test "grids hold contradictory references and overlapping header paths" {
+    for ids in ["", "r", "r r", "r a", "r b b", "r other", "r missing", "r dup"] {
+        let d = page("<div id=other></div><div hidden id=dup></div><table><tr><th id=a>A<th id=b>B<th id=dup>C<tr><th id=r>R<td headers='$ids'>01<td>2</table>")
+        assert document_grids(d, .None, d.root).grids[0].cells.is_empty()
+    }
+    for body in ["<tr><th>A<th>B<tr><th colspan=2>AB<tr><td>1<td>2",
+                 "<tr><th scope=rowgroup>West<td>1<tr><th>East<td>2",
+                 "<tr><th id=a>A<th id=b>B<tr><td headers='a b' colspan=2>1"] {
+        let d = page("<table>$body</table>")
+        assert document_grids(d, .None, d.root).grids[0].cells.is_empty()
+    }
+}
+
 test "grids keep physical cells, header paths, body groups and footers" {
     let d = page("<h2>Weather</h2><table><caption>Daily</caption><thead><tr><th rowspan=2>Place<th scope=colgroup colspan=2>Range<tr><th>Low<th>High</thead><tbody><tr><th scope=row rowspan=2>East<td>01<td>17<tr><td colspan=2>Closed</tbody><tfoot><tr><td colspan=3>End</table>")
     let result = document_grids(d, .None, d.root)

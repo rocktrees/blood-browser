@@ -37,6 +37,15 @@ header and different leaf headers. The string `02` retains its leading zero.
   `column`, `rowspan`, `colspan`, `header`, `scope` and string `value`.
   Blank cells remain present. Ordinary whitespace collapses; explicit
   line breaks are newlines. Never duplicate a spanning value across keys.
+  `explicit_headers` contains resolved node numbers in the source attribute's
+  order, or an empty list when the cell has no `headers` attribute.
+
+For example, a cell with `headers="west start"` can reference a row header
+and a column header. Each ID must be unique across the document and the set
+must match both geometric paths exactly. Header lists may appear on unit
+data cells, with up to 32 references in 1,024 bytes. The order of the list
+does not change the row and column paths. A `scope="rowgroup"` header
+must occupy the first column and span its whole physical row group.
 
 ## Consumer policy
 
@@ -71,7 +80,7 @@ complex content, nested tables or limit violations. Never fill gaps from
 another view. External styles and occlusion can affect visibility.
 
 The supported subset uses leading column headers and leftmost row headers.
-Explicit `headers` lists, `scope=rowgroup`, `rowspan=0`, intersecting spans,
+Ambiguous or incomplete `headers` lists, `rowspan=0`, intersecting spans,
 spans across row groups and ragged rows are held. Limits per grid: 4,096
 rows, 128 columns, 16 header rows, 65,536 occupied slots and 1,000,000
 field input bytes. The shared layout routine may also trim extreme span

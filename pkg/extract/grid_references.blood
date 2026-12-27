@@ -1,0 +1,57 @@
+/// Verify author-provided ID references independently of cell placement.
+namespace extract
+
+priv struct GridIds {
+    nodes: Map<u32, u32> = Map.new()
+    indexed: bool = false
+}
+
+/// Count hidden and out-of-scope duplicates too. The caller checks that the
+/// resolved node belongs to the visible, selected portion of this document.
+priv fn unique_grid_id(mut ids: GridIds, d: dom.Document, key: str) -> u32 {
+    if !ids.indexed {
+        for i in 0..d.nodes.len() {
+            let id = d.nodes[i].id
+            if id == base.NO_ATOM { continue }
+            let index = if ids.nodes.contains(id.ix) { std.u32.MAX } else { i.to_u32() }
+            ids.nodes.insert(id.ix, index)
+        }
+        ids.indexed = true
+    }
+    if d.atoms.find(key) is .Some(a) && ids.nodes.get_view(a.ix) is .Some(n) { return n.to_owned() }
+    std.u32.MAX
+}
+
+/// Only unit data cells with the full set of headers can be verified.
+/// Keep source order independently of the geometric paths. Never use an
+/// incomplete or contradictory list as permission to infer missing context.
+priv fn verify_grid_headers(mut t: SemanticGrid, d: dom.Document, mut ids: GridIds) {
+    let .Some(attr) = d.atoms.find("headers") else { return }
+    for i in 0..t.cells.len() {
+        let c: view GridCell = t.cells[i]
+        let n = base.NodeId { ix: c.node }
+        if !d.has_attr(n, attr) { continue }
+        let raw: view str = attr_or(d, n, attr)
+        if c.header || c.rowspan != 1 || c.colspan != 1 || raw.len() > 1024 {
+            t.warnings.push("unsupported_headers")
+            return
+        }
+        let names = words(raw)
+        let cols: view Vec<u32> = t.columns[c.column].column_headers
+        let rows: view Vec<u32> = t.rows[c.row].row_headers
+        if names.is_empty() || names.len() > 32 || names.len() != cols.len() + rows.len() {
+            t.warnings.push("incomplete_headers")
+            return
+        }
+        let refs: Vec<u32> = []
+        for key in names {
+            let id = unique_grid_id(mut ids, d, key)
+            if refs.contains(id) || !(cols.contains(id) || rows.contains(id)) {
+                t.warnings.push("conflicting_headers")
+                return
+            }
+            refs.push(id)
+        }
+        t.cells[i].explicit_headers = move refs
+    }
+}

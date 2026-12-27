@@ -73,7 +73,17 @@ def main():
     duplicate = render("<h3 id='region' hidden>Old</h3>" + good)
     assert not duplicate["grids"][0]["heading"] and "Old" not in str(duplicate)
     assert not render("<div style='opacity:0'>" + good + "</div>")["grids"]
-    print("20 span layouts and paired comparisons, 8 isolated failures, scope and visibility passed")
+    source = ("<table><thead><tr><th>Room<th id='start'>Open</thead><tbody>"
+              "<tr><th scope='rowgroup' rowspan=2 id='west'>West<td headers='start west'>09"
+              "<tr><td headers='west start'>14</table>")
+    cells = render(source)["grids"][0]["cells"]
+    assert cells[3]["explicit_headers"] == [cells[1]["node"], cells[2]["node"]]
+    assert cells[4]["explicit_headers"] == cells[3]["explicit_headers"][::-1]
+    for invalid in ["<p id='west' hidden></p>" + source, source.replace("west start", "start"),
+                    source.replace("west start", "start start"), source.replace("west start", "west other"),
+                    source.replace("west start", ""), source.replace("rowspan=2", "rowspan=1")]:
+        assert not render(invalid)["grids"][0]["cells"]
+    print("20 span layouts and paired comparisons, 8 isolated failures, explicit references, scope and visibility passed")
 
 
 if __name__ == "__main__":

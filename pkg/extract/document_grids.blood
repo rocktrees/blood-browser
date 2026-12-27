@@ -21,8 +21,7 @@ priv struct GridScan {
     reader: Reader
     tags: Vec<Tag>
     known: Vec<ClassFlag>
-    ids: Map<u32, u32> = Map.new()
-    indexed: bool = false
+    ids: GridIds = GridIds {}
     heading: base.NodeId = base.NO_NODE
     label: str = ""
     remaining: u64 = 65_536
@@ -36,19 +35,8 @@ priv fn grid_heading(mut s: GridScan, d: dom.Document, n: base.NodeId, mut t: Se
     let h = s.heading
     let same = h.is_some() && d.nodes[h.ix].parent == d.nodes[n.ix].parent && !s.label.is_empty()
     if !ref_id.is_empty() {
-        if !s.indexed {
-            for i in 0..d.nodes.len() {
-                let id = d.nodes[i].id
-                if id == base.NO_ATOM { continue }
-                let index = if s.ids.contains(id.ix) { std.u32.MAX } else { i.to_u32() }
-                s.ids.insert(id.ix, index)
-            }
-            s.indexed = true
-        }
-        let found = false
-        if same && ref_id.len() <= 1024 && words(ref_id).len() == 1 && d.atoms.find(ref_id) is .Some(a) {
-            if s.ids.get_view(a.ix) is .Some(index) { found = index.to_owned() == h.ix }
-        }
+        let found = same && ref_id.len() <= 1024 && words(ref_id).len() == 1 &&
+            unique_grid_id(mut s.ids, d, ref_id) == h.ix
         if !found { t.context_warnings.push("unresolved_label"); return }
     } else {
         if !same { return }
@@ -90,8 +78,7 @@ priv fn read_grid(mut s: GridScan, d: dom.Document, st: Option<view css.Styles>,
             if row.is_none() || t.rows.is_empty() { t.warnings.push("invalid_row"); continue }
             let scope = std.text.lower(attribute(d, n, "scope").trim_view())
             let header = d.is_element(n, base.atom.TH)
-            if !attribute(d, n, "headers").is_empty() || (!scope.is_empty() &&
-                (!header || !(scope is "row" | "col" | "colgroup"))) {
+            if !scope.is_empty() && (!header || !(scope is "row" | "rowgroup" | "col" | "colgroup")) {
                 t.warnings.push("unsupported_headers")
                 continue
             }
@@ -130,7 +117,7 @@ priv fn read_grid(mut s: GridScan, d: dom.Document, st: Option<view css.Styles>,
         }
     }
     s.reader.field_open = false
-    seal_grid(mut t)
+    seal_grid(mut t, d, mut s.ids)
     if t.heading.is_empty() && t.caption.is_empty() { t.context_warnings.push("missing_label") }
     t
 }

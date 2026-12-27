@@ -12,6 +12,7 @@ pub struct GridCell {
     pub header: bool
     pub scope: str
     pub value: str
+    pub explicit_headers: Vec<u32> = []
 }
 
 @derive(std.Json)
@@ -84,7 +85,7 @@ priv fn place_grid(mut t: SemanticGrid) -> str {
             let c: view GridCell = t.cells[i]
             if col < c.column.to_u64() || col >= (c.column + c.colspan).to_u64()
                 || row < c.row.to_u64() || row >= (c.row + c.rowspan).to_u64() { return "span_mismatch" }
-            if !c.header || c.scope == "row" { header = false }
+            if !c.header || c.scope == "row" || c.scope == "rowgroup" { header = false }
         }
         if t.rows[row].kind == "head" && (!leading || !header) { return "ambiguous_header" }
         if !header || t.rows[row].kind == "foot" { leading = false }
@@ -96,11 +97,21 @@ priv fn place_grid(mut t: SemanticGrid) -> str {
             let c: view GridCell = t.cells[slot & CELL_BITS]
             if !c.header { row_prefix = false; continue }
             if leading {
-                if c.scope == "row" { return "ambiguous_header" }
+                if row > 0 && slot & BY_ROW == 0 {
+                    let parent: view GridCell = t.cells[entry(layout, row.to_u32()-1, col) & CELL_BITS]
+                    if c.column < parent.column || c.column + c.colspan > parent.column + parent.colspan {
+                        return "cross_header_span"
+                    }
+                }
                 if slot & BY_ROW == 0 { t.columns[col].column_headers.push(c.node) }
             } else {
                 if !row_prefix || c.scope == "col" || c.scope == "colgroup" { return "ambiguous_header" }
                 if t.columns[col].column_headers.contains(c.node) { return "cross_header_span" }
+                if c.scope == "rowgroup" && slot & (BY_COL | BY_ROW) == 0 {
+                    let end = row + c.rowspan.to_u64()
+                    if col != 0 || (row > 0 && t.rows[row-1].group == t.rows[row].group) ||
+                        (end < t.rows.len() && t.rows[end].group == t.rows[row].group) { return "ambiguous_rowgroup" }
+                }
                 if slot & BY_COL == 0 { t.rows[row].row_headers.push(c.node) }
             }
         }
@@ -110,11 +121,12 @@ priv fn place_grid(mut t: SemanticGrid) -> str {
     ""
 }
 
-priv fn seal_grid(mut t: SemanticGrid) {
+priv fn seal_grid(mut t: SemanticGrid, d: dom.Document, mut ids: GridIds) {
     if t.warnings.is_empty() {
         let reason = place_grid(mut t)
         if !reason.is_empty() { t.warnings.push(move reason) }
     }
+    if t.warnings.is_empty() { verify_grid_headers(mut t, d, mut ids) }
     if !t.warnings.is_empty() {
         t.header_rows = 0
         t.cells = []
