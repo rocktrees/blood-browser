@@ -1,5 +1,26 @@
 namespace app
 
+test "omissions validate paired output, selector scope and closed disclosures" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--clean-document","--outputs","omissions,markdown,text","example.test"])?
+        assert Job.decode(cli.job.encode())?.outputs.contains(.Omissions)
+        let body = r#"{"html":"<main><aside hidden role=grid></aside><div><details><summary>Read</summary>Open<span hidden role=tabpanel>Private</span></details></div></main>","selector":"div","javascript":false,"outputs":["text","omissions","markdown"],"clean_document":true}"#
+        let req = read_request(.Render, body, "")?
+        let res = render(req.job)
+        assert res.ok()
+        let report = std.json.decode<extract.OmissionReport>(std.bytes.to_str(res.body)?)?
+        assert report.text.contains("Open") && !report.markdown.contains("Private")
+        assert report.fallback && report.omissions.len() == 1 && report.omissions[0].scope_kind == "root"
+        let ambiguous = read_request(.Render, r#"{"html":"<p>A</p><p>B</p>","outputs":["markdown","text","omissions"],"selector":"p","clean_document":true,"javascript":false}"#, "")?
+        assert !render(ambiguous.job).ok()
+        for opts in [r#"["omissions"]"#,r#"["text","omissions"]"#,r#"["markdown","text","omissions","grids"]"#,
+                     r#"["markdown","text","tables","omissions"]"#,r#"["omissions","text","omissions","markdown"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"x\",\"outputs\":$opts,\"clean_document\":true}", "")).is_err()
+        }
+        assert (try read_request(.Render, r#"{"html":"x","outputs":["markdown","text","omissions"]}"#, "")).is_err()
+    }
+}
+
 test "grid output is independent or paired and cannot bypass option checks" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cli = parse_batch(.Render, ["render","--clean-document","--outputs","grids","example.test"])?

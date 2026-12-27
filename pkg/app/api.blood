@@ -493,14 +493,18 @@ pub fn check_job(j: Job) fails { ApiError } {
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
     let records = j.outputs.contains(.Tables)
     let grids = j.outputs.contains(.Grids)
+    let omissions = j.outputs.contains(.Omissions)
+    if omissions && (!j.clean_document || records || grids) {
+        fail bad("omissions requires clean_document with only markdown and text")
+    }
     if grids && (!j.clean_document || records) { fail bad("grids requires clean_document and cannot be combined with tables") }
     if records && !j.clean_document { fail bad("tables in render requires clean_document, markdown and text") }
     if j.clean_document {
-        let size = if records || grids { 3 } else { 2 }
+        let size = if records || grids || omissions { 3 } else { 2 }
         let pair = j.what is .Render && j.outputs.len() == size && j.outputs.contains(.Markdown) && j.outputs.contains(.Text)
         let grids_only = grids && j.outputs.len() == 1
         if (!(j.what is .Markdown) && !pair && !grids_only) || j.prefer_markdown || j.main_only || j.article_only {
-            fail bad("clean_document requires markdown, render with grids, or render with markdown, text and optional tables or grids, without prefer_markdown, main_only or article_only")
+            fail bad("clean_document requires markdown, render with grids, or render with markdown, text and optional tables, grids or omissions, without prefer_markdown, main_only or article_only")
         }
     }
     if j.article_only && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only) {
