@@ -1,8 +1,8 @@
 # [![Blood Browser by Context.dev](docs/assets/banner.png)](https://link.context.dev/blood)
 
-> **Fork: structured extraction.** This repository tracks experiments on top
+> **Fork: structured extraction v1 candidate.** This repository tracks experiments on top
 > of [Context.dev's Blood Browser](https://github.com/context-dot-dev/blood-browser).
-> See the [extraction roadmap](docs/EXTRACTION-ROADMAP.md) for review branches,
+> See the [v1 scope and extraction roadmap](docs/EXTRACTION-ROADMAP.md) for review branches,
 > an offline example and contribution guidelines. Upstream downloads below
 > do not include the fork's experimental formats.
 
@@ -118,6 +118,7 @@ release installer does not include these experimental options.
 | You need [one article](docs/ARTICLE-ONLY.md) and its adjacent tables. | `markdown --article-only example.com` | Empty output means the page may lack a unique article. Try a narrower `--selector` or another extractor. |
 | The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
 | You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
+| You need to [locate omitted content](docs/OMISSIONS.md). | `render --outputs markdown,text,omissions --clean-document example.com` | A container locates a warning. Keep honoring the page's fallback decision. |
 | You need [ordered rows from independent sections](docs/SECTION-RECORDS.md). | `render --outputs markdown,text,tables --clean-document example.com` | Inspect each table's warnings. A complete sibling can still have rows when the document requires fallback. |
 | You need [physical cells, spans and header paths](docs/GRIDS.md). | `render --outputs grids --clean-document example.com` | Apply your own schema outside the browser. Add `markdown,text` to read the surrounding context in the same snapshot. |
 
