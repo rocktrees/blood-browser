@@ -1,0 +1,203 @@
+/// Extract structural tables independently of the whole-document views.
+namespace extract
+
+@derive(std.Json)
+pub struct GridReport {
+    pub grids: Vec<SemanticGrid> = []
+    pub grid_warnings: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct GridBundle {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub grids: Vec<SemanticGrid>
+    pub grid_warnings: Vec<str>
+}
+
+priv struct GridScan {
+    reader: Reader
+    tags: Vec<Tag>
+    known: Vec<ClassFlag>
+    ids: Map<u32, u32> = Map.new()
+    indexed: bool = false
+    heading: base.NodeId = base.NO_NODE
+    label: str = ""
+    remaining: u64 = 65_536
+    bytes: u64 = 2_000_000
+}
+
+/// Resolve only a single preceding heading with the same parent. Explicit
+/// references must also be unique, including hidden duplicates in the DOM.
+priv fn grid_heading(mut s: GridScan, d: dom.Document, n: base.NodeId, mut t: SemanticGrid) {
+    let ref_id: view str = attribute(d, n, "aria-labelledby").trim_view()
+    let h = s.heading
+    let same = h.is_some() && d.nodes[h.ix].parent == d.nodes[n.ix].parent && !s.label.is_empty()
+    if !ref_id.is_empty() {
+        if !s.indexed {
+            for i in 0..d.nodes.len() {
+                let id = d.nodes[i].id
+                if id == base.NO_ATOM { continue }
+                let index = if s.ids.contains(id.ix) { std.u32.MAX } else { i.to_u32() }
+                s.ids.insert(id.ix, index)
+            }
+            s.indexed = true
+        }
+        let found = false
+        if same && ref_id.len() <= 1024 && words(ref_id).len() == 1 && d.atoms.find(ref_id) is .Some(a) {
+            if s.ids.get_view(a.ix) is .Some(index) { found = index.to_owned() == h.ix }
+        }
+        if !found { t.context_warnings.push("unresolved_label"); return }
+    } else {
+        if !same { return }
+        let prev = d.nodes[n.ix].prev
+        while prev.is_some() && d.nodes[prev.ix].kind is .Text && d.nodes[prev.ix].text.trim_view().is_empty() {
+            prev = d.nodes[prev.ix].prev
+        }
+        if prev != h { return }
+    }
+    t.heading = s.label.clone()
+    t.heading_node = h.ix
+}
+
+priv fn read_grid(mut s: GridScan, d: dom.Document, st: Option<view css.Styles>, start: Event) -> SemanticGrid {
+    let top = start.n
+    let t = SemanticGrid { table_node: top.ix }
+    grid_heading(mut s, d, top, mut t)
+    let role = std.text.lower(attr_or(d, top, base.atom.ROLE).trim_view())
+    if (!role.is_empty() && role != "table") || attribute(d, top, "datatable") == "0" { t.warnings.push("layout_table") }
+    let field = ScalarReader {}
+    let group = top
+    let row = base.NO_NODE
+    let caption = false
+    while read_event(mut s.reader, d, st, s.tags, s.known) is .Some(e) {
+        let n = e.n
+        if s.reader.mark || s.reader.omissions.partial_grid { note_field(mut t.warnings, "omitted_content") }
+        s.reader.mark = false
+        s.reader.omissions = Omissions {}
+        if e.leave && n == top { break }
+        // Consume the remainder without allocating or exposing a partial grid.
+        if !t.warnings.is_empty() { continue }
+        if scalar_event(mut field, mut t.warnings, d, st, e) { continue }
+        if field.field.is_some() {
+            let value = finish_scalar(mut field)
+            s.reader.field_open = false
+            if value.len() > s.bytes { t.warnings.push("grid_limit"); continue }
+            s.bytes -= value.len()
+            if e.tag is .Caption { t.caption = move value; continue }
+            if row.is_none() || t.rows.is_empty() { t.warnings.push("invalid_row"); continue }
+            let scope = std.text.lower(attribute(d, n, "scope").trim_view())
+            let header = d.is_element(n, base.atom.TH)
+            if !attribute(d, n, "headers").is_empty() || (!scope.is_empty() &&
+                (!header || !(scope is "row" | "col" | "colgroup"))) {
+                t.warnings.push("unsupported_headers")
+                continue
+            }
+            if s.remaining == 0 { t.warnings.push("grid_limit"); continue }
+            s.remaining -= 1
+            t.cells.push(GridCell { node: n.ix, row: (t.rows.len()-1).to_u32(), header, scope: move scope,
+                rowspan: grid_span(d, n, base.atom.ROWSPAN, 4096), colspan: grid_span(d, n, base.atom.COLSPAN, 128),
+                value: move value })
+            continue
+        }
+        if e.leave {
+            if e.tag is .RowGroup { group = top }
+            if e.tag is .Tr { row = base.NO_NODE }
+            continue
+        }
+        match e.tag {
+            .Table => t.warnings.push("nested_table")
+            .Caption | .Cell => {
+                if e.tag is .Caption {
+                    if caption || !t.rows.is_empty() { t.warnings.push("ambiguous_caption") }
+                    caption = true
+                }
+                field.field = n
+                s.reader.field_open = true
+            }
+            .RowGroup => group = n
+            .Tr => {
+                if t.rows.len() >= 4096 || row.is_some() { t.warnings.push("grid_limit"); continue }
+                let kind = if d.is_element(group, base.atom.THEAD) { "head" }
+                    else if d.is_element(group, base.atom.TFOOT) { "foot" } else { "body" }
+                row = n
+                t.rows.push(GridRow { node: n.ix, group: group.ix, kind })
+            }
+            .Img | .Media | .Svg | .Math => t.warnings.push("complex_field")
+            _ => {}
+        }
+    }
+    s.reader.field_open = false
+    seal_grid(mut t)
+    if t.heading.is_empty() && t.caption.is_empty() { t.context_warnings.push("missing_label") }
+    t
+}
+
+pub fn document_grids(d: dom.Document, st: Option<view css.Styles>, root: base.NodeId) -> GridReport {
+    let out = GridReport {}
+    let s = GridScan { reader: Reader { at: root, paired: true, strict_classes: true, audit_fields: true },
+        tags: tag_table(d, st.is_some()), known: class_flags(d) }
+    if root.ix.to_u64() >= d.nodes.len() || excluded(d, st, root, s.tags, s.known) {
+        return GridReport { grid_warnings: ["excluded_root"] }
+    }
+    let p = d.nodes[root.ix].parent
+    while p.is_some() {
+        let x: view dom.Node = d.nodes[p.ix]
+        if x.kind is .Element && (record_hidden(d, st, p) || concealed(d, p) || document_noise(d, p, tag_of(s.tags, x), true)) {
+            return GridReport { grid_warnings: ["excluded_root"] }
+        }
+        p = x.parent
+    }
+    let hidden = base.NO_NODE
+    let title = ScalarReader {}
+    let problems: Vec<str> = []
+    while read_event(mut s.reader, d, st, s.tags, s.known) is .Some(e) {
+        if s.reader.mark {
+            note_field(mut out.grid_warnings, "omitted_context")
+            if title.field.is_some() { note_field(mut problems, "omitted_content") }
+        }
+        s.reader.mark = false
+        s.reader.omissions = Omissions {}
+        if title.field.is_some() {
+            if scalar_event(mut title, mut problems, d, st, e) { continue }
+            s.label = finish_scalar(mut title)
+            s.reader.field_open = false
+            if !problems.is_empty() || s.label.len() > 4096 { s.label = "" }
+            problems.clear()
+            continue
+        }
+        if hidden.is_some() {
+            if e.leave && e.n == hidden { hidden = base.NO_NODE }
+            continue
+        }
+        if e.leave { continue }
+        let x: view dom.Node = d.nodes[e.n.ix]
+        if x.kind is .Element && (e.mute || record_hidden(d, st, e.n)) {
+            hidden = e.n
+            note_field(mut out.grid_warnings, "omitted_context")
+        } else if e.tag is .Heading {
+            s.heading = e.n
+            let _ = scalar_event(mut title, mut problems, d, st, e)
+            title.field = e.n
+            s.reader.field_open = true
+        } else if e.tag is .Table {
+            if out.grids.len() >= 128 { out.grid_warnings.push("grid_limit"); break }
+            let grid = read_grid(mut s, d, st, e)
+            if !grid.warnings.is_empty() { note_field(mut out.grid_warnings, "held_grid") }
+            out.grids.push(move grid)
+        } else if x.kind is .Text | .CData && !x.text.trim_view().is_empty() {
+            note_field(mut out.grid_warnings, "unbound_text")
+        }
+    }
+    if out.grids.is_empty() { out.grid_warnings.push("no_grids") }
+    out
+}
+
+pub fn grid_bundle(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> GridBundle {
+    let pair = document_pair(d, st, o, root)
+    let report = document_grids(d, st, root)
+    GridBundle { markdown: move pair.markdown, text: move pair.text, fallback: pair.fallback,
+        warnings: move pair.warnings, grids: move report.grids, grid_warnings: move report.grid_warnings }
+}

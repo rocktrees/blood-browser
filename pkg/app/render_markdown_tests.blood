@@ -1,5 +1,22 @@
 namespace app
 
+test "grid output is independent or paired and cannot bypass option checks" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--clean-document","--outputs","grids","example.test"])?
+        assert Job.decode(cli.job.encode())?.outputs.contains(.Grids)
+        let body = r#"{"html":"<main><details><h3>Size</h3><table><tr><th>In<th>Out<tr><td colspan=2>n/a</table></details></main>","javascript":false,"outputs":["grids"],"selector":"main","clean_document":true}"#
+        let req = read_request(.Render, body, "")?
+        let res = render(req.job)
+        assert res.ok()
+        let report = std.json.decode<extract.GridReport>(std.bytes.to_str(res.body)?)?
+        assert report.grids[0].heading == "Size" && report.grids[0].cells[2].colspan == 2
+        for opts in [r#"["grids","markdown"]"#,r#"["text","grids"]"#,r#"["tables","grids","text","markdown"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"x\",\"outputs\":$opts,\"clean_document\":true}", "")).is_err()
+        }
+        assert (try read_request(.Render, r#"{"html":"x","outputs":["grids"]}"#, "")).is_err()
+    }
+}
+
 test "record tables use the scoped expanded snapshot and require the clean pair" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cli = parse_batch(.Render, ["render","--outputs","tables,text,markdown","--clean-document","example.test"])?

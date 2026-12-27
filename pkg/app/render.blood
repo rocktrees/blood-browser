@@ -240,12 +240,16 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
             let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
             text_output("application/json", extract.metadata_at(page.host.doc, root))
         }
+        .Grids => fail web.LoadError { kind: .BadSelector, message: "grids is a render output" }
         .Render if job.clean_document => {
             page.host.ensure_style()
             let records = job.outputs.contains(.Tables)
-            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, records)? }
+            let grids = job.outputs.contains(.Grids)
+            let projection: Projection = if records { .Records } else if !grids { .Pair }
+                else if job.outputs.len() == 1 { .Grids } else { .GridBundle }
+            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, records || grids)? }
             let o = extract.Options { base_url: base_of(page), clean_document: true, links: job.links, images: job.images }
-            text_output("application/json", page_markdown(page.host, o, root, true, records))
+            text_output("application/json", page_markdown(page.host, o, root, projection))
         }
         .Markdown | .Text | .Links | .Extract | .Tables => {
             let start = std.perf.now_ns()
@@ -288,9 +292,22 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
     }
 }
 
+@derive(Copy)
+priv enum Projection { Markdown, Pair, Records, Grids, GridBundle }
+
+priv fn project_document(d: dom.Document, styles: css.Styles, o: extract.Options, root: base.NodeId, mode: Projection) -> str {
+    match mode {
+        .Markdown => extract.markdown_at(d, .Some(styles), o, root)
+        .Pair => std.json.encode<extract.DocumentPair>(extract.document_pair(d, .Some(styles), o, root))
+        .Records => std.json.encode<extract.RecordDocument>(extract.document_records(d, .Some(styles), o, root))
+        .Grids => std.json.encode<extract.GridReport>(extract.document_grids(d, .Some(styles), root))
+        .GridBundle => std.json.encode<extract.GridBundle>(extract.grid_bundle(d, .Some(styles), o, root))
+    }
+}
+
 /// Closed details hide children in both the tree walk and the style cascade.
 /// Open them in a private snapshot so author visibility rules still apply.
-priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired: bool = false, records: bool = false) -> str {
+priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, mode: Projection = .Markdown) -> str {
     if o.clean_document {
         let closed: Vec<base.NodeId> = []
         let n = root
@@ -303,14 +320,10 @@ priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired
             for node in closed { snapshot.set_attr(node, base.atom.OPEN, "") }
             let engine = h.view.css.clone()
             let styles = engine.style_all(mut snapshot)
-            if records { return std.json.encode<extract.RecordDocument>(extract.document_records(snapshot, .Some(styles), o, root)) }
-            if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(snapshot, .Some(styles), o, root)) }
-            return extract.markdown_at(snapshot, .Some(styles), o, root)
+            return project_document(snapshot, styles, o, root, mode)
         }
     }
-    if records { return std.json.encode<extract.RecordDocument>(extract.document_records(h.doc, .Some(h.view.styles), o, root)) }
-    if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(h.doc, .Some(h.view.styles), o, root)) }
-    extract.markdown_at(h.doc, .Some(h.view.styles), o, root)
+    project_document(h.doc, h.view.styles, o, root, mode)
 }
 
 priv fn left(until: u64) -> u64 {

@@ -492,12 +492,15 @@ pub fn check_job(j: Job) fails { ApiError } {
     if (j.what is .Evaluate || j.outputs.contains(.Evaluate)) && j.source == "" { fail bad("\"script\" is needed: the JavaScript to evaluate") }
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
     let records = j.outputs.contains(.Tables)
+    let grids = j.outputs.contains(.Grids)
+    if grids && (!j.clean_document || records) { fail bad("grids requires clean_document and cannot be combined with tables") }
     if records && !j.clean_document { fail bad("tables in render requires clean_document, markdown and text") }
     if j.clean_document {
-        let size = if records { 3 } else { 2 }
+        let size = if records || grids { 3 } else { 2 }
         let pair = j.what is .Render && j.outputs.len() == size && j.outputs.contains(.Markdown) && j.outputs.contains(.Text)
-        if (!(j.what is .Markdown) && !pair) || j.prefer_markdown || j.main_only || j.article_only {
-            fail bad("clean_document requires markdown or render with markdown, text and optional tables, without prefer_markdown, main_only or article_only")
+        let grids_only = grids && j.outputs.len() == 1
+        if (!(j.what is .Markdown) && !pair && !grids_only) || j.prefer_markdown || j.main_only || j.article_only {
+            fail bad("clean_document requires markdown, render with grids, or render with markdown, text and optional tables or grids, without prefer_markdown, main_only or article_only")
         }
     }
     if j.article_only && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only) {
