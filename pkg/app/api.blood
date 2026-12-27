@@ -491,10 +491,13 @@ pub fn check_job(j: Job) fails { ApiError } {
     if !j.outputs.is_empty() && !(j.what is .Render) { fail bad("outputs requires render") }
     if (j.what is .Evaluate || j.outputs.contains(.Evaluate)) && j.source == "" { fail bad("\"script\" is needed: the JavaScript to evaluate") }
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
+    let records = j.outputs.contains(.Tables)
+    if records && !j.clean_document { fail bad("tables in render requires clean_document, markdown and text") }
     if j.clean_document {
-        let pair = j.what is .Render && j.outputs.len() == 2 && j.outputs.contains(.Markdown) && j.outputs.contains(.Text)
+        let size = if records { 3 } else { 2 }
+        let pair = j.what is .Render && j.outputs.len() == size && j.outputs.contains(.Markdown) && j.outputs.contains(.Text)
         if (!(j.what is .Markdown) && !pair) || j.prefer_markdown || j.main_only || j.article_only {
-            fail bad("clean_document requires markdown or render with exactly markdown and text, without prefer_markdown, main_only or article_only")
+            fail bad("clean_document requires markdown or render with markdown, text and optional tables, without prefer_markdown, main_only or article_only")
         }
     }
     if j.article_only && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only) {

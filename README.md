@@ -91,7 +91,7 @@ npx -y @context-dot-dev/blood-browser html example.com
 | --- | --- |
 | Get the HTML | `blood-browser html example.com` |
 | Get clean Markdown | `blood-browser markdown example.com` |
-| Choose an experimental extraction mode in this fork | [Single article, whole document or paired output](#choosing-an-extraction-mode-in-this-fork) |
+| Choose an experimental extraction mode in this fork | [Articles, whole documents, paired output and table records](#choosing-an-extraction-mode-in-this-fork) |
 | List the links | `blood-browser links example.com` |
 | Pull out just the data you want | `blood-browser extract example.com --spec '{"about":"p"}'` |
 | Run JavaScript on the page | `blood-browser eval example.com --script 'document.title'` |
@@ -112,6 +112,7 @@ release installer does not include these experimental options.
 | You need [one article](docs/ARTICLE-ONLY.md) and its adjacent tables. | `markdown --article-only example.com` | Empty output means the page may lack a unique article. Try a narrower `--selector` or another extractor. |
 | The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
 | You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
+| You need [ordered rows from independent sections](docs/SECTION-RECORDS.md). | `render --outputs markdown,text,tables --clean-document example.com` | Inspect each table's warnings. A complete sibling can still have rows when the document requires fallback. |
 
 In the [short-page comparison](docs/PAIRED-RENDER.md#selected-public-page-comparison),
 14 of 39 pages passed the paired-output checks. Preserving all reference

@@ -34,6 +34,8 @@ priv struct Reader {
     prune: bool = false
     article_only: bool = false
     paired: bool = false
+    audit_fields: bool = false
+    field_open: bool = false
     strict_classes: bool = false
     omissions: Omissions = Omissions {}
     /// A sign was left out here.
@@ -63,7 +65,12 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
         }
         if x.kind is .Element {
             e.tag = tag_of(tags, x)
-            if e.tag is .Skip | .Script | .Rp && x.name != base.atom.AREA { continue }
+            if e.tag is .Skip | .Script | .Rp && x.name != base.atom.AREA {
+                if r.audit_fields && (r.field_open || (!(e.tag is .Script) && x.name != base.atom.HEAD && x.name != base.atom.STYLE)) {
+                    r.mark = true
+                }
+                continue
+            }
             if r.paired && document_noise(d, n, e.tag, r.strict_classes) {
                 if !landmark_noise(d, n) && !(e.tag is .Input | .Button | .Dialog) {
                     note_omission(mut r.omissions, d, tags, n, false)

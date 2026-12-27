@@ -38,6 +38,8 @@ priv fn styled(mut d: dom.Document, sheet: str) -> css.Styles {
     assert text(d, .Some(a), o) == text(d, .Some(b), o)
     assert std.json.encode<Vec<Link>>(links(d, .Some(a), o)) == std.json.encode<Vec<Link>>(links(d, .Some(b), o))
     assert tables(d, .Some(a), .Json) == tables(d, .Some(b), .Json)
+    assert std.json.encode<RecordDocument>(document_records(d, .Some(a), o, d.root)) ==
+        std.json.encode<RecordDocument>(document_records(d, .Some(b), o, d.root))
     a
 }
 

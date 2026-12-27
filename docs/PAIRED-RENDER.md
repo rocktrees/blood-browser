@@ -31,8 +31,9 @@ Send the equivalent JSON to `POST /v1/render`:
 }
 ```
 
-The two requested outputs can appear in either order. Other combinations
-with `clean_document` on `render` return a request error. `selector` scopes
+The two requested outputs can appear in either order. Adding `tables`
+opts into [section records](SECTION-RECORDS.md) with stricter checks.
+Other combinations with `clean_document` on `render` return a request error. `selector` scopes
 both views. `main_only`, `article_only` and `prefer_markdown` are incompatible.
 Normal `render` requests and single-output `markdown --clean-document` keep
 their existing response types. Set script and network policies separately.

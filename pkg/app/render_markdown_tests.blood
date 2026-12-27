@@ -1,5 +1,27 @@
 namespace app
 
+test "record tables use the scoped expanded snapshot and require the clean pair" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--outputs","tables,text,markdown","--clean-document","example.test"])?
+        let saved = Job.decode(cli.job.encode())?
+        assert saved.clean_document && saved.outputs.contains(.Tables)
+        let body = r#"{"clean_document":true,"outputs":["text","tables","markdown"],"javascript":false,"selector":"main","html":"<aside>Decoy</aside><main><details><table><caption>Limits</caption><tr><th>Size</th><th>Qty</th></tr><tr><td>XL</td><td>03</td></tr></table></details></main>"}"#
+        let req = read_request(.Render, body, "")?
+        let response = render(req.job)
+        assert response.ok()
+        let result = std.json.decode<extract.RecordDocument>(std.bytes.to_str(response.body)?)?
+        assert !result.fallback && result.tables.len() == 1 && result.tables[0].caption == "Limits"
+        assert result.tables[0].rows[0].values[1] == "03" && !result.markdown.contains("Decoy")
+        let ambiguous = read_request(.Render, r#"{"html":"<section>A</section><section hidden>B</section>","outputs":["markdown","text","tables"],"clean_document":true,"selector":"section","javascript":false}"#, "")?
+        assert !render(ambiguous.job).ok()
+        for args in [r#"{"html":"X","outputs":["markdown","text","tables"]}"#,
+                     r#"{"html":"X","outputs":["markdown","tables"],"clean_document":true}"#,
+                     r#"{"html":"X","outputs":["markdown","text","tables","data"],"clean_document":true,"script":"1"}"#] {
+            assert (try read_request(.Render, args, "")).is_err()
+        }
+    }
+}
+
 test "document pair validates render requests and shares a scoped disclosure snapshot" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let cli = parse_batch(.Render, ["render","--outputs","markdown,text","--clean-document","example.test"])?

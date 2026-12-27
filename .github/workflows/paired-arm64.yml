@@ -1,7 +1,7 @@
 name: Paired render Linux ARM64
 on:
   push:
-    branches: [build/linux-arm64-paired]
+    branches: [build/linux-arm64-paired, experiment/section-records]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,7 @@ jobs:
         run: |
           program="$RUNNER_TEMP/stage/bin/blood-browser"
           "$program" version
+          python3 -B tests/smoke/records.py "$program"
           python3 -B tests/smoke/paired.py "$program"
           python3 -B tests/smoke/document.py "$program"
           node tests/smoke/article.mjs "$program"

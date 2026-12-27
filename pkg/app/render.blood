@@ -242,9 +242,10 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
         }
         .Render if job.clean_document => {
             page.host.ensure_style()
-            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector)? }
+            let records = job.outputs.contains(.Tables)
+            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, records)? }
             let o = extract.Options { base_url: base_of(page), clean_document: true, links: job.links, images: job.images }
-            text_output("application/json", page_markdown(page.host, o, root, true))
+            text_output("application/json", page_markdown(page.host, o, root, true, records))
         }
         .Markdown | .Text | .Links | .Extract | .Tables => {
             let start = std.perf.now_ns()
@@ -289,7 +290,7 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
 
 /// Closed details hide children in both the tree walk and the style cascade.
 /// Open them in a private snapshot so author visibility rules still apply.
-priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired: bool = false) -> str {
+priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired: bool = false, records: bool = false) -> str {
     if o.clean_document {
         let closed: Vec<base.NodeId> = []
         let n = root
@@ -302,10 +303,12 @@ priv fn page_markdown(h: web.Host, o: extract.Options, root: base.NodeId, paired
             for node in closed { snapshot.set_attr(node, base.atom.OPEN, "") }
             let engine = h.view.css.clone()
             let styles = engine.style_all(mut snapshot)
+            if records { return std.json.encode<extract.RecordDocument>(extract.document_records(snapshot, .Some(styles), o, root)) }
             if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(snapshot, .Some(styles), o, root)) }
             return extract.markdown_at(snapshot, .Some(styles), o, root)
         }
     }
+    if records { return std.json.encode<extract.RecordDocument>(extract.document_records(h.doc, .Some(h.view.styles), o, root)) }
     if paired { return std.json.encode<extract.DocumentPair>(extract.document_pair(h.doc, .Some(h.view.styles), o, root)) }
     extract.markdown_at(h.doc, .Some(h.view.styles), o, root)
 }

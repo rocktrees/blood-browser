@@ -514,11 +514,12 @@ pub fn collapse(text: str) -> str {
     out.to_str() ?? ""
 }
 
-/// The first element that matches, in document order.
-pub fn Page.find(p: Page, selector: str) -> base.NodeId fails { LoadError } {
+/// The first match in document order, optionally requiring a unique scope.
+pub fn Page.find(p: Page, selector: str, unique: bool = false) -> base.NodeId fails { LoadError } {
     let list = css.parse_selector(selector) catch { css.BadSelector { .. } => fail LoadError { kind: .BadSelector, message: "not a selector: $selector" } }
-    let found = css.query(p.host.doc, p.host.doc.root, list, true)
+    let found = css.query(p.host.doc, p.host.doc.root, list, !unique)
     if found.is_empty() { fail LoadError { kind: .NoSuchElement, message: "nothing matches $selector" } }
+    if unique && found.len() != 1 { fail LoadError { kind: .BadSelector, message: "expected one match for $selector" } }
     found[0]
 }
 
