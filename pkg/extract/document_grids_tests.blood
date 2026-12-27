@@ -7,12 +7,19 @@ test "grids keep physical cells, header paths, body groups and footers" {
     let t = result.grids[0]
     assert t.warnings.is_empty() && t.context_warnings.is_empty()
     assert t.heading == "Weather" && t.caption == "Daily"
-    assert t.rows.len() == 5 && t.columns.len() == 3 && t.cells.len() == 9
+    assert t.header_rows == 2 && t.rows.len() == 5 && t.columns.len() == 3 && t.cells.len() == 9
     assert t.columns[0].column_headers.len() == 1
     assert t.columns[2].column_headers[0] == t.cells[1].node && t.columns[2].column_headers[1] == t.cells[3].node
     assert t.rows[3].row_headers[0] == t.cells[4].node && t.cells[5].value == "01"
     assert t.cells[7].column == 1 && t.cells[7].colspan == 2 && t.cells[7].value == "Closed"
     assert t.rows[4].kind == "foot" && t.rows[4].group != t.rows[3].group
+}
+
+test "grids preserve explicit breaks while strict records still reject multiline fields" {
+    let d = page("<table><caption>Train</caption><tr><th>Stop<th>Time<tr><td>North <br><br> Lake<td>10:30</table>")
+    let t = document_grids(d, .None, d.root)
+    assert t.grids[0].cells[2].value == "North\n\nLake"
+    assert document_records(d, .None, Options {}, d.root).fallback
 }
 
 test "grids separate geometry from context and keep pair decisions unchanged" {

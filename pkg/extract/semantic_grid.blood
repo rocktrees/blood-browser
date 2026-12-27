@@ -33,6 +33,7 @@ pub struct SemanticGrid {
     pub heading_node: u32 = 0
     pub heading: str = ""
     pub caption: str = ""
+    pub header_rows: u32 = 0
     pub rows: Vec<GridRow> = []
     pub columns: Vec<GridColumn> = []
     pub cells: Vec<GridCell> = []
@@ -88,6 +89,7 @@ priv fn place_grid(mut t: SemanticGrid) -> str {
         if t.rows[row].kind == "head" && (!leading || !header) { return "ambiguous_header" }
         if !header || t.rows[row].kind == "foot" { leading = false }
         if leading && row >= 16 { return "grid_limit" }
+        if leading { t.header_rows += 1 }
         let row_prefix = true
         for col in 0..layout.width {
             let slot = entry(layout, row.to_u32(), col)
@@ -114,6 +116,7 @@ priv fn seal_grid(mut t: SemanticGrid) {
         if !reason.is_empty() { t.warnings.push(move reason) }
     }
     if !t.warnings.is_empty() {
+        t.header_rows = 0
         t.cells = []
         t.columns = []
         t.rows = []

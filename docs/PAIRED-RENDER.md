@@ -33,6 +33,8 @@ Send the equivalent JSON to `POST /v1/render`:
 
 The two requested outputs can appear in either order. Adding `tables`
 opts into [section records](SECTION-RECORDS.md) with stricter checks.
+Adding `grids` instead returns [structural cells](GRIDS.md) with independent
+warnings. `grids` also works alone.
 Other combinations with `clean_document` on `render` return a request error. `selector` scopes
 both views. `main_only`, `article_only` and `prefer_markdown` are incompatible.
 Normal `render` requests and single-output `markdown --clean-document` keep

@@ -5,6 +5,7 @@ namespace extract
 priv struct ScalarReader {
     field: base.NodeId = base.NO_NODE
     has_link: bool = false
+    line_breaks: bool = false
     value: Plain = Plain { bytes: std.bytes.Bytes.new() }
     bytes: u64 = 0
 }
@@ -57,6 +58,15 @@ priv fn scalar_event(mut s: ScalarReader, mut warnings: Vec<str>, d: dom.Documen
         }
     }
     if s.field.is_none() || n == s.field { return false }
+    if s.line_breaks && e.tag is .Br {
+        if !e.leave {
+            s.bytes += 1
+            if s.bytes > 1_000_000 { note_field(mut warnings, "record_limit"); return true }
+            s.value.bytes.push_byte('\n')
+            s.value.gap = true
+        }
+        return true
+    }
     if !e.leave && e.tag is .A {
         if s.has_link { note_field(mut warnings, "complex_field") }
         s.has_link = true

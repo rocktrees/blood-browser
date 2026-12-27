@@ -113,6 +113,7 @@ release installer does not include these experimental options.
 | The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
 | You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
 | You need [ordered rows from independent sections](docs/SECTION-RECORDS.md). | `render --outputs markdown,text,tables --clean-document example.com` | Inspect each table's warnings. A complete sibling can still have rows when the document requires fallback. |
+| You need [physical cells, spans and header paths](docs/GRIDS.md). | `render --outputs grids --clean-document example.com` | Apply your own schema outside the browser. Add `markdown,text` to read the surrounding context in the same snapshot. |
 
 In the [short-page comparison](docs/PAIRED-RENDER.md#selected-public-page-comparison),
 14 of 39 pages passed the paired-output checks. Preserving all reference

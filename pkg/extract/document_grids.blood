@@ -68,7 +68,7 @@ priv fn read_grid(mut s: GridScan, d: dom.Document, st: Option<view css.Styles>,
     grid_heading(mut s, d, top, mut t)
     let role = std.text.lower(attr_or(d, top, base.atom.ROLE).trim_view())
     if (!role.is_empty() && role != "table") || attribute(d, top, "datatable") == "0" { t.warnings.push("layout_table") }
-    let field = ScalarReader {}
+    let field = ScalarReader { line_breaks: true }
     let group = top
     let row = base.NO_NODE
     let caption = false
